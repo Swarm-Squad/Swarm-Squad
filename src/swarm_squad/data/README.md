@@ -1,150 +1,65 @@
 # Data Management Guide
 
-This guide explains how to interact with the Swarm-Squad database and WebSocket system.
+Simulations publish to a SQLite store, and the web app reads from it. The store lives at
+`~/.swarm_squad/swarm_squad.db` unless `DATABASE_PATH` is set in `.env`.
 
-## Database Structure
-
-The system uses SQLite with four main tables:
-
-### 1. Agent Table
-
-```
-agent_columns = [
-    "Agent Name",     # int: Unique identifier (1, 2, 3, ...)
-    "Agent Type",     # str: "quadcopter", "fixed-wing", "vehicle", "robots"
-    "Status",         # str: "Connected", "Disconnected"
-    "Mode",           # str: "Manual", "Autonomous"
-    "Alert Count"     # int: Number of alerts (1-10)
-]
-```
-
-### 2. Mission Table
-
-```
-mission_columns = [
-    "Agent Name",     # int: Unique identifier (1, 2, 3, ...)
-    "Status",         # str: "In Progress", "Completed", "Pending"
-    "Mission",        # str: "Reaching to Destination", "Avoiding", "Stopped", "Idling", "Take-off", "Land"
-    "Completion",     # int: Percentage (0-100)
-    "Duration"        # int: Seconds
-]
-```
-
-### 3. System Table
-
-```
-system_health_columns = [
-    "Agent Name",                 # int: Unique identifier (1, 2, 3, ...)
-    "Battery Level",             # int: Percentage (0-100)
-    "GPS Accuracy",              # int: Percentage (0-100)
-    "Connection Strength/Quality",# int: dBm (-100 to 0)
-    "Communication Status"       # str: "Stable", "Unstable", "Lost"
-]
-```
-
-### 4. Telemetry Table
-
-```
-telemetry_columns = [
-    "Agent Name",          # int: Unique identifier (1, 2, 3, ...)
-    "Location",           # str: "longitude, latitude, altitude" (e.g., "-81.050, 29.189, 50")
-    "Destination",        # str: "longitude, latitude, altitude"
-    "Altitude",           # float: Meters
-    "Pitch",             # float: Degrees
-    "Yaw",               # float: Degrees
-    "Roll",              # float: Degrees
-    "Airspeed/Velocity", # float: km/h
-    "Acceleration",      # float: m/s²
-    "Angular Velocity"   # float: rad/s
-]
-```
-
-## Writing Data
-
-### Method 1: Using Database Writers
+## Publishing from a simulation
 
 ```python
-from utils.db_writer import agent_tbl_writer, mission_tbl_writer, system_tbl_writer, telemetry_tbl_writer
-import pandas as pd
+from swarm_squad import store
 
-# Create a DataFrame with your data
-data = {
-    "Agent Name": [1, 2, 3],
-    "Location": ["-81.050, 29.189, 50", "-81.051, 29.188, 51", "-81.049, 29.187, 52"],
-    # ... add other required columns
-}
-df = pd.DataFrame(data)
-
-# Write to specific table
-telemetry_tbl_writer(df)  # For telemetry data
-agent_tbl_writer(df)      # For agent data
-mission_tbl_writer(df)    # For mission data
-system_tbl_writer(df)     # For system data
+store.write(
+    "telemetry",
+    {
+        "vehicle": [1, 2, 3],
+        "lon": [-81.0490, -81.0491, -81.0489],
+        "lat": [29.1890, 29.1891, 29.1889],
+        "alt": [50.0, 51.0, 52.0],
+        "pitch": 0.0,  # degrees
+        "yaw": [0.0, 90.0, 180.0],  # degrees clockwise from north
+        "roll": 0.0,  # degrees
+        "speed": [6.0, 6.1, 5.9],  # m/s
+    },
+)
 ```
 
-### Method 2: Using WebSocket Writer
+`store.write(table, rows)` takes a DataFrame or a dict of columns. Columns follow the first write, so a
+simulation can publish whatever fields it has. `store.read(table)` returns a DataFrame (empty if nothing
+was written) and `store.reset()` drops every table.
 
-```python
-from utils.websocket_writer import ws_writer
+## Tables
 
-# Prepare your data dictionary
-data = {
-    "Agent Name": [1, 2, 3],
-    "Location": ["-81.050, 29.189, 50", "-81.051, 29.188, 51", "-81.049, 29.187, 52"],
-    "Pitch": [45, 45, 45],
-    "Yaw": [0, 0, 0],
-    "Roll": [0, 0, 0]
-}
+Snapshot tables hold the current frame and are replaced atomically on every write, so readers never see
+a half-written frame:
 
-# Send data through WebSocket
-ws_writer(data)
-```
+| Table       | One row per    | Read by                         |
+| ----------- | -------------- | ------------------------------- |
+| `telemetry` | vehicle        | map (via WebSocket), data page  |
+| `mission`   | the simulation | map (scene overlays), data page |
+| `agent`     | LLM supervisor | chat page, data page            |
+| `system`    | vehicle        | data page                       |
 
-## Example Usage
+Log tables grow until `store.reset()`:
 
-Here's a complete example of updating both database and WebSocket:
+| Table     | One row per                | Read by   |
+| --------- | -------------------------- | --------- |
+| `message` | supervisor message         | chat page |
+| `event`   | fault onset, zone, or flag | log page  |
+| `window`  | vehicle per 2 s window     | plot page |
 
-```python
-import pandas as pd
-from utils.db_writer import telemetry_tbl_writer
-from utils.websocket_writer import ws_writer
+### Telemetry columns the map understands
 
-# Prepare data
-data = {
-    "Agent Name": [1, 2, 3],
-    "Location": ["-81.050, 29.189, 50", "-81.051, 29.188, 51", "-81.049, 29.187, 52"],
-    "Destination": ["-81.048, 29.190, 50", "-81.049, 29.189, 51", "-81.047, 29.188, 52"],
-    "Altitude": [50.0, 51.0, 52.0],
-    "Pitch": [45.0, 45.0, 45.0],
-    "Yaw": [0.0, 0.0, 0.0],
-    "Roll": [0.0, 0.0, 0.0],
-    "Airspeed/Velocity": [10.0, 11.0, 12.0],
-    "Acceleration": [0.0, 0.0, 0.0],
-    "Angular Velocity": [0.0, 0.0, 0.0]
-}
+`vehicle`, `lon`, `lat`, `alt` place the 3D drone; `pitch`, `roll`, `yaw` orient it. Optional columns add
+overlays: `status` (`nominal`, `jammed`, `spoofed`) colours the ground ring, `flagged` (0/1) draws the
+LLM-flag halo, and `gnss_lon`/`gnss_lat` draw the reported GNSS position when it is more than 3 m off.
 
-# Create DataFrame
-df = pd.DataFrame(data)
+### Mission columns the map understands
 
-# Update database
-telemetry_tbl_writer(df)
+`route` (JSON list of `[lon, lat]`) draws the mission loop; `jam_lon`, `jam_lat`, `jam_radius` (m) and
+`jam_active` (0/1) draw the jamming zone; `t` shows the simulation clock.
 
-# Update WebSocket
-ws_writer(data)
-```
+## Example scripts
 
-## Important Notes
-
-1. The WebSocket server automatically starts when you use `ws_writer`
-2. Location format must be "longitude, latitude, altitude" (in that order)
-3. All numeric values should be within their specified ranges
-4. The database is located at `./src/swarm_squad/data/swarm_squad.db`
-5. WebSocket updates are broadcast to all connected clients
-6. The WebSocket server runs on `localhost:8051`
-
-## Example Scripts
-
-Check these example scripts for implementation details:
-
-- `src/scripts/boids.py`: Flocking simulation
-- `src/scripts/formation.py`: Formation control
+- `scripts/boids.py`: flocking simulation
+- `scripts/formation.py`: communication-aware formation control
+- `scripts/sentinel/`: formation under GNSS spoofing and jamming with LLM supervisors

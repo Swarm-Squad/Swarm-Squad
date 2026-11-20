@@ -67,6 +67,44 @@ swarm-squad --help
 ---
 
 <div align="center">
+  <h2>🛰️ Simulation Scenarios</h2>
+</div>
+
+Start the web app with `swarm-squad`, then run a scenario in a second terminal and watch it on the map:
+
+```bash
+swarm-squad list              # boids, formation, sentinel
+swarm-squad run boids         # 3D flocking with live sliders
+swarm-squad run formation     # communication-aware formation control
+swarm-squad run sentinel      # a formation under GNSS spoofing and jamming
+```
+
+**Sentinel** flies ten quadrotors in formation over the Embry-Riddle campus while some of them are
+GNSS-spoofed or fly through a jamming zone. Three LLM agents (served by [Ollama](https://ollama.com/))
+watch the telemetry, talk to each other, and flag vehicles they no longer trust. The map shows each
+vehicle's true status, the agents' flags, the spoofed GNSS position and the jamming zone; the chat, log
+and plot pages follow the agents' messages, the fault timeline and the per-window features.
+
+```bash
+# Simulate datasets of episodes
+swarm-squad run sentinel generate --episodes 300 --seed 0 --name train
+swarm-squad run sentinel generate --episodes 50 --seed 1 --vehicles 16 --spoof-rate 0.5 1.0 --name gen16
+
+# Run the LLM supervisors over them (resumable; point OLLAMA_API_URL at a GPU machine for large runs)
+ollama pull llama3.2:3b-instruct-q4_K_M && ollama pull nomic-embed-text
+swarm-squad run sentinel supervise --name train --workers 4
+
+# Replay any episode in the web app (or use the replay panel on the map page)
+swarm-squad run sentinel replay 12 --name train --speed 2
+```
+
+`experiments/sentinel/` holds the classification study built on these datasets (does the language
+channel help identify compromised vehicles?). `uv run python experiments/sentinel/run.py` reproduces
+every table and figure, and the plot page's Results tab shows them.
+
+---
+
+<div align="center">
   <h2>👨‍💻 Development Setup</h2>
 </div>
 
@@ -114,7 +152,8 @@ swarm-squad --help
 
    - You can get a `MAPBOX_ACCESS_TOKEN` by signing up at https://www.mapbox.com/
    - Update the `OLLAMA_API_URL` if your Ollama instance is running on a different address
-   - Update the `DATABASE_PATH` if you want to use a custom database file
+   - Update the `DATABASE_PATH` if you want a database other than `~/.swarm_squad/swarm_squad.db`
+   - Set `SENTINEL_DIR=experiments/sentinel` to keep sentinel datasets and results in the repository
 
 5. **Install ruff and pre-commit:**
 
@@ -145,9 +184,16 @@ swarm-squad --help
    ruff format
    ```
 
-8. **Run the application:**
+8. **Run the tests:**
+
    ```bash
-   uv run src/swarm_squad/app.py
+   uv run pytest               # everything
+   uv run pytest -m "not slow" # skip the end-to-end analysis test
+   ```
+
+9. **Run the application:**
+   ```bash
+   uv run swarm-squad
    ```
 
 ---
@@ -168,13 +214,17 @@ swarm-squad --help
  ┃ ┃ ┃ ┗ 📄favicon.png              // Favicon
  ┃ ┃ ┣ 📂cli                        // CLI commands
  ┃ ┃ ┣ 📂components                 // Reusable UI components
- ┃ ┃ ┣ 📂data                       // Database files
+ ┃ ┃ ┣ 📂data                       // Store schema guide
  ┃ ┃ ┣ 📂pages                      // Page components and routing
- ┃ ┃ ┣ 📂scripts                    // Simulation and algorithm scripts
- ┃ ┃ ┣ 📂utils                      // Utility functions and helpers
- ┃ ┃ ┣ 📂cli                        // CLI commands
+ ┃ ┃ ┣ 📂scripts                    // Simulation scenarios (boids, formation, sentinel/)
+ ┃ ┃ ┣ 📂utils                      // Logger, map loader, WebSocket server
  ┃ ┃ ┣ 📄app.py                     // Entry point
- ┃ ┃ ┗ 📄core.py                    // Dash app core
+ ┃ ┃ ┣ 📄config.py                  // Settings read from .env
+ ┃ ┃ ┣ 📄core.py                    // Dash app core
+ ┃ ┃ ┗ 📄store.py                   // SQLite store shared by simulations and pages
+ ┣ 📂experiments
+ ┃ ┗ 📂sentinel                    // Classification study, results and report
+ ┣ 📂tests                       // Pytest suite
  ┣ 📄.env.example                // Template for environment variables
  ┣ 📄.gitignore                  // Git ignore patterns (env, cache, database)
  ┣ 📄.pre-commit-config.yaml     // Pre-commit hooks (ruff, commit message)
