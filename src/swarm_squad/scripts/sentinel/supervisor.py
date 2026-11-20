@@ -39,7 +39,9 @@ mismatch. Neighbours of a spoofed UAV see a raised max residual but a normal mea
 rises and fewer neighbours are heard. Jamming also inflates residuals, so low \
 delivery points to jamming rather than spoofing.
 Typical nominal values: residual mean about 1 m, delivery above 0.9, latency \
-about 12 ms.
+about 12 ms. Most UAVs are nominal most of the time: flag a UAV only when its \
+numbers clearly stand out, and answer with flags [] and action "hold" when \
+nothing does.
 
 Every 2 s you get your UAVs' telemetry and the agents' previous messages. Reply \
 in JSON:
