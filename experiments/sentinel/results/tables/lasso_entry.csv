@@ -1,0 +1,12 @@
+feature,enters_at_C
+res_mean,0.0001
+pdr,0.0001
+latency,0.00031622776601683794
+n_nbrs,0.001
+res_max,0.001467799267622069
+rssi_mean,0.001467799267622069
+vel_innov,0.01
+form_err,0.01
+rssi_var,0.01
+effort,0.021544346900318822
+gnss_jitter,0.21544346900318823

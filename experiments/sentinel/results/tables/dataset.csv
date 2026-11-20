@@ -1,0 +1,3 @@
+dataset,episodes,windows,nominal,jammed,spoofed
+train,300,90000,75795,10467,3738
+gen16,50,24000,21225,2003,772

@@ -1,0 +1,14 @@
+\begin{tabular}{llrrrrrr}
+\toprule
+features & model & macro\_f1 & recall\_nominal & recall\_jammed & recall\_spoofed & precision\_spoofed & roc\_auc\_ovr \\
+\midrule
+numeric & logistic & 0.781 & 0.926 & 0.982 & 0.668 & 0.302 & 0.939 \\
+numeric & ridge & 0.790 & 0.939 & 0.990 & 0.630 & 0.335 & 0.936 \\
+numeric & lasso & 0.789 & 0.938 & 0.987 & 0.627 & 0.333 & 0.935 \\
+numeric & elastic\_net & 0.790 & 0.939 & 0.991 & 0.627 & 0.335 & 0.936 \\
+numeric & knn & 0.850 & 0.997 & 0.992 & 0.429 & 0.926 & 0.919 \\
+numeric & random\_forest & 0.869 & 0.996 & 0.991 & 0.496 & 0.910 & 0.940 \\
+numeric & svm & 0.835 & 0.968 & 0.992 & 0.627 & 0.497 & -- \\
+numeric & mlp & 0.871 & 0.997 & 0.988 & 0.499 & 0.915 & 0.944 \\
+\bottomrule
+\end{tabular}

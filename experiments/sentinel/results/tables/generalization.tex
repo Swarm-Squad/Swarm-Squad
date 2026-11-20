@@ -1,0 +1,22 @@
+\begin{tabular}{lllrrrrrrrrrrr}
+\toprule
+problem & features & model & precision & recall & f1 & roc\_auc & pr\_auc & macro\_f1 & recall\_nominal & recall\_jammed & recall\_spoofed & precision\_spoofed & roc\_auc\_ovr \\
+\midrule
+binary & numeric & logistic & 0.923 & 0.968 & 0.945 & 0.991 & 0.982 & -- & -- & -- & -- & -- & -- \\
+binary & numeric & ridge & 0.924 & 0.968 & 0.946 & 0.991 & 0.982 & -- & -- & -- & -- & -- & -- \\
+binary & numeric & lasso & 0.924 & 0.968 & 0.946 & 0.991 & 0.982 & -- & -- & -- & -- & -- & -- \\
+binary & numeric & elastic\_net & 0.924 & 0.968 & 0.945 & 0.991 & 0.982 & -- & -- & -- & -- & -- & -- \\
+binary & numeric & knn & 0.979 & 0.958 & 0.968 & 0.988 & 0.979 & -- & -- & -- & -- & -- & -- \\
+binary & numeric & random\_forest & 0.904 & 0.968 & 0.935 & 0.993 & 0.984 & -- & -- & -- & -- & -- & -- \\
+binary & numeric & svm & 0.938 & 0.968 & 0.953 & 0.991 & 0.982 & -- & -- & -- & -- & -- & -- \\
+binary & numeric & mlp & 0.985 & 0.951 & 0.967 & 0.991 & 0.983 & -- & -- & -- & -- & -- & -- \\
+multiclass & numeric & logistic & -- & -- & -- & -- & -- & 0.859 & 0.963 & 0.985 & 0.895 & 0.486 & 0.982 \\
+multiclass & numeric & ridge & -- & -- & -- & -- & -- & 0.849 & 0.962 & 0.975 & 0.878 & 0.452 & 0.980 \\
+multiclass & numeric & lasso & -- & -- & -- & -- & -- & 0.810 & 0.939 & 0.975 & 0.887 & 0.348 & 0.980 \\
+multiclass & numeric & elastic\_net & -- & -- & -- & -- & -- & 0.841 & 0.958 & 0.976 & 0.877 & 0.429 & 0.980 \\
+multiclass & numeric & knn & -- & -- & -- & -- & -- & 0.954 & 0.997 & 0.990 & 0.821 & 0.969 & 0.978 \\
+multiclass & numeric & random\_forest & -- & -- & -- & -- & -- & 0.922 & 0.989 & 0.980 & 0.851 & 0.758 & 0.986 \\
+multiclass & numeric & svm & -- & -- & -- & -- & -- & 0.835 & 0.962 & 0.996 & 0.778 & 0.449 & -- \\
+multiclass & numeric & mlp & -- & -- & -- & -- & -- & 0.950 & 0.996 & 0.985 & 0.860 & 0.891 & 0.983 \\
+\bottomrule
+\end{tabular}
