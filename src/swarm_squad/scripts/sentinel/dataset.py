@@ -1,0 +1,91 @@
+"""
+On-disk sentinel datasets.
+
+Layout: SENTINEL_DIR/data/<name>/
+    episodes.parquet          one row per episode: the drawn faults
+    ticks/ep_XXXX.parquet     simulator output
+    messages/ep_XXXX.parquet  supervisor messages (once supervised)
+    windows.parquet           cached feature table, rebuilt when any shard is newer
+"""
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from swarm_squad import config
+from swarm_squad.scripts.sentinel.features import windows
+from swarm_squad.scripts.sentinel.sim import EpisodeConfig, simulate
+
+
+def root(name) -> Path:
+    return config.SENTINEL_DIR / "data" / name
+
+
+def datasets() -> list[str]:
+    base = config.SENTINEL_DIR / "data"
+    return sorted(p.name for p in base.glob("*") if (p / "episodes.parquet").exists())
+
+
+def generate(name, n, seed=0, **cfg):
+    """Simulate `n` episodes into dataset `name`, replacing what was there."""
+    r = root(name)
+    for old in [
+        *r.glob("ticks/*.parquet"),
+        *r.glob("messages/*.parquet"),
+        r / "windows.parquet",
+    ]:
+        old.unlink(missing_ok=True)
+    cfg = EpisodeConfig(**cfg)
+    metas = []
+    for eid, ep_seed in enumerate(np.random.SeedSequence(seed).generate_state(n)):
+        meta, ticks = simulate(cfg, int(ep_seed))
+        ticks.insert(0, "episode", np.int32(eid))
+        _write(ticks, _shard(r, "ticks", eid))
+        metas.append({"episode": eid, **meta})
+    _write(pd.DataFrame(metas), r / "episodes.parquet")
+
+
+def episode(name, eid):
+    """(meta, ticks, messages) of one episode; messages is None if unsupervised."""
+    r = root(name)
+    meta = (
+        pd.read_parquet(r / "episodes.parquet").set_index("episode").loc[eid].to_dict()
+    )
+    msgs = _shard(r, "messages", eid)
+    return (
+        meta,
+        pd.read_parquet(_shard(r, "ticks", eid)),
+        pd.read_parquet(msgs) if msgs.exists() else None,
+    )
+
+
+def load(name):
+    """(episodes, windows) of a dataset; language features where messages exist."""
+    r = root(name)
+    cache = r / "windows.parquet"
+    shards = [*r.glob("ticks/*.parquet"), *r.glob("messages/*.parquet")]
+    if not cache.exists() or cache.stat().st_mtime < max(
+        s.stat().st_mtime for s in shards
+    ):
+        messages = r / "messages"
+        has_messages = any(messages.glob("*.parquet"))
+        _write(
+            windows(
+                pd.read_parquet(r / "ticks"),
+                pd.read_parquet(messages) if has_messages else None,
+            ),
+            cache,
+        )
+    return pd.read_parquet(r / "episodes.parquet"), pd.read_parquet(cache)
+
+
+def _shard(r, kind, eid):
+    return r / kind / f"ep_{eid:04d}.parquet"
+
+
+def _write(df, path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}")  # parquet directory readers skip dotfiles
+    df.to_parquet(tmp, index=False)
+    tmp.replace(path)

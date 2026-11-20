@@ -15,7 +15,9 @@ dependencies = [
     "dash-mantine-components>=1.1.1",
     "flask-cors>=6.0.0",
     "matplotlib>=3.10.1",
+    "numpy>=2.4.6",
     "pandas>=2.2.3",
+    "pyarrow>=26.0.1",
     "pyqt5>=5.15.11",
     "python-dotenv>=1.2.2",
     "websockets>=15.0.1",
@@ -37,10 +39,19 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [dependency-groups]
+analysis = [
+    "scikit-learn>=1.9.1",
+    "statsmodels>=0.15.0",
+]
 dev = [
     "ruff>=0.11.0",
     "pre-commit>=4.0.0",
+    "pytest>=9.2.0",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:dash"
 
 # Floors for transitive packages flagged by Dependabot. These only apply when
 # the package is actually resolved; they keep a later `uv lock` from moving
