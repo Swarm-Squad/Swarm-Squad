@@ -62,6 +62,7 @@ def models(scalar, emb=(), quick=False):
                 300,
                 min_samples_leaf=2,
                 class_weight="balanced_subsample",
+                n_jobs=-1,
                 random_state=0,
             ),
             {"clf__max_depth": [6, 12, None]},

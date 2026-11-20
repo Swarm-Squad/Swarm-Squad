@@ -4,3 +4,4 @@ __pycache__/
 *.db
 experiments/sentinel/data/
 .pytest_cache/
+experiments/sentinel/report/*.pdf
