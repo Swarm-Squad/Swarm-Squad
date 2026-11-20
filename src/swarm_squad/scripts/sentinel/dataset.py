@@ -67,6 +67,15 @@ def supervise_all(name, llm, workers=4, limit=None, progress=print):
             progress(f"{name}: episode {future.result()} supervised ({i}/{len(todo)})")
 
 
+def episodes(name):
+    """The dataset's episode table plus a `supervised` flag."""
+    r = root(name)
+    eps = pd.read_parquet(r / "episodes.parquet")
+    return eps.assign(
+        supervised=[_shard(r, "messages", e).exists() for e in eps["episode"]]
+    )
+
+
 def episode(name, eid):
     """(meta, ticks, messages) of one episode; messages is None if unsupervised."""
     r = root(name)
@@ -85,20 +94,14 @@ def load(name):
     """(episodes, windows) of a dataset; language features where messages exist."""
     r = root(name)
     cache = r / "windows.parquet"
-    shards = [*r.glob("ticks/*.parquet"), *r.glob("messages/*.parquet")]
-    if not cache.exists() or cache.stat().st_mtime < max(
-        s.stat().st_mtime for s in shards
-    ):
+    newest = max(s.stat().st_mtime for s in r.glob("*/*.parquet"))
+    if not cache.exists() or cache.stat().st_mtime < newest:
         messages = r / "messages"
-        has_messages = any(messages.glob("*.parquet"))
-        _write(
-            windows(
-                pd.read_parquet(r / "ticks"),
-                pd.read_parquet(messages) if has_messages else None,
-            ),
-            cache,
+        supervised = (
+            pd.read_parquet(messages) if any(messages.glob("*.parquet")) else None
         )
-    return pd.read_parquet(r / "episodes.parquet"), pd.read_parquet(cache)
+        _write(windows(pd.read_parquet(r / "ticks"), supervised), cache)
+    return episodes(name), pd.read_parquet(cache)
 
 
 def _shard(r, kind, eid):

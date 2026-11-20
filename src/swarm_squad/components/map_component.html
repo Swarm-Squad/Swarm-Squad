@@ -5,11 +5,6 @@
     <title>Map | Swarm Squad</title>
     <meta
       name="viewport"
-      content="initial-scale=1,maximum-scale=1,user-scalable=no"
-    />
-    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
-    <meta
-      name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
     />
     <link
@@ -17,1125 +12,349 @@
       rel="stylesheet"
     />
     <script src="https://api.mapbox.com/mapbox-gl-js/v3.10.0/mapbox-gl.js"></script>
-    <link rel="icon" href="../assets/favicon.ico" type="image/x-icon" />
-    <link rel="icon" href="../assets/favicon.png" type="image/png" />
-
+    <link
+      href="https://cdn.jsdelivr.net/gh/jscastro76/threebox@v.2.2.7/dist/threebox.css"
+      rel="stylesheet"
+    />
+    <script src="https://cdn.jsdelivr.net/gh/jscastro76/threebox@v.2.2.7/dist/threebox.min.js"></script>
     <style>
       body {
         margin: 0;
-        padding: 0;
-      }
-
-      #map {
-        position: absolute;
-        top: 0;
-        bottom: 0;
-        width: 100%;
-      }
-
-      #style-menu {
-        position: absolute;
-        top: 40px;
-        left: 10px;
-        z-index: 1000;
         font-family: Arial, sans-serif;
       }
-
-      #style-menu select {
-        padding: 5px;
+      #map {
+        position: absolute;
+        inset: 0;
+      }
+      .panel {
+        position: absolute;
+        left: 10px;
+        z-index: 1;
+        border-radius: 5px;
         font-size: 12px;
-        border-radius: 3px;
+      }
+      #status {
+        top: 10px;
+        padding: 5px 8px;
+        color: white;
+        background: #e06c75;
+      }
+      #style {
+        top: 40px;
+        padding: 4px;
         border: 1px solid #ccc;
-        background-color: white;
+        background: white;
         color: #333;
         cursor: pointer;
-        width: 100%;
-        text-align: center;
       }
-
-      #style-menu select option {
-        background-color: white;
-        color: #333;
-        text-align: center;
+      #legend {
+        bottom: 30px;
+        display: none;
+        padding: 6px 10px;
+        color: #ddd;
+        background: rgba(20, 20, 20, 0.8);
+        line-height: 1.6;
+      }
+      #legend i {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        margin-right: 4px;
+        border-radius: 50%;
+        border: 2px solid;
+        vertical-align: -2px;
+      }
+      .mapboxgl-popup-content {
+        font-size: 12px;
+        line-height: 1.5;
       }
     </style>
   </head>
 
   <body>
-    <script
-      src="https://cdn.jsdelivr.net/gh/jscastro76/threebox@v.2.2.7/dist/threebox.min.js"
-      type="text/javascript"
-    ></script>
-    <link
-      href="https://cdn.jsdelivr.net/gh/jscastro76/threebox@v.2.2.7/dist/threebox.css"
-      rel="stylesheet"
-    />
     <div id="map"></div>
-
-    <!-- Style menu is now created dynamically in JavaScript -->
+    <div id="status" class="panel">WebSocket: connecting</div>
+    <select id="style" class="panel"></select>
+    <div id="legend" class="panel">
+      <i style="border-color: #98c379"></i>nominal <i style="border-color: #e5c07b"></i>jammed
+      <i style="border-color: #e06c75"></i>spoofed<br />
+      <i style="border-color: #61afef; background: rgba(97, 175, 239, 0.3)"></i>flagged by
+      LLM supervisors<br />
+      <i style="border-color: #e06c75; border-style: dashed"></i>reported GNSS position
+    </div>
 
     <script>
       mapboxgl.accessToken = "YOUR_MAPBOX_TOKEN_PLACEHOLDER";
-
-      var origin = [-81.049, 29.189, 50];
-
-      // Add this before map initialization
-      mapboxgl.prewarm();
-
-      // Configure WebGL context attributes
-      const contextOptions = {
-        antialias: true,
-        alpha: false,
-        preserveDrawingBuffer: false,
-        powerPreference: "high-performance",
+      const ORIGIN = MAP_ORIGIN_PLACEHOLDER;
+      const MODEL = "../assets/models/drone.glb";
+      const COLORS = { nominal: "#98C379", jammed: "#E5C07B", spoofed: "#E06C75" };
+      const GHOST_METRES = 3; // show the reported GNSS position once it is this far off
+      const LERP = 0.2;
+      const STYLES = {
+        Standard: "mapbox://styles/mapbox/standard",
+        "Standard Satellite": "mapbox://styles/mapbox/standard-satellite",
+        Streets: "mapbox://styles/mapbox/streets-v12",
+        Outdoors: "mapbox://styles/mapbox/outdoors-v12",
+        Light: "mapbox://styles/mapbox/light-v11",
+        Dark: "mapbox://styles/mapbox/dark-v11",
+        Satellite: "mapbox://styles/mapbox/satellite-v9",
+        "Satellite Streets": "mapbox://styles/mapbox/satellite-streets-v12",
       };
 
-      // Declare drones at a higher scope
-      let drones = {};
-      let droneUUIDs = {}; // Track unique IDs for drones
-      let pendingRemovals = []; // Track drones pending removal
-      let websocket = null;
-      let threebox_initialized = false; // Add this flag to track when threebox is ready
-      let lastCleanupTime = 0; // Track when we last performed a full cleanup
-      let cleanupInterval = 5000; // Full cleanup every 5 seconds
+      const drones = {}; // vehicle id -> { model, target, rotation, row }
+      let frame = [];
+      let scene = {};
+      let tb = null;
 
-      // Add this variable for improved reconnection handling
-      let reconnectDelay = 1000; // Start with 1 second
-      let maxReconnectDelay = 5000; // Max of 5 seconds
-      let lastMessageTime = Date.now();
-      let messageTimeout = 3000; // 3 seconds timeout
-
-      // Connection status with debug info
-      const connectionStatus = document.createElement("div");
-      connectionStatus.style.position = "absolute";
-      connectionStatus.style.top = "10px";
-      connectionStatus.style.left = "10px";
-      connectionStatus.style.padding = "5px";
-      connectionStatus.style.borderRadius = "5px";
-      connectionStatus.style.backgroundColor = "#e06c75";
-      connectionStatus.style.color = "white";
-      connectionStatus.style.fontFamily = "Arial, sans-serif";
-      connectionStatus.style.fontSize = "14px";
-      connectionStatus.style.zIndex = "1000";
-      connectionStatus.id = "connection-status";
-      connectionStatus.textContent = "WebSocket: Connecting...";
-      document.body.appendChild(connectionStatus);
-
-      // Create style menu with JavaScript to match connection status width
-      const styleMenu = document.createElement("div");
-      styleMenu.id = "style-menu";
-      styleMenu.style.width = "auto";
-
-      const styleSelector = document.createElement("select");
-      styleSelector.id = "style-selector";
-
-      const mapStyles = [
-        { value: "mapbox://styles/mapbox/standard", text: "Standard" },
-        {
-          value: "mapbox://styles/mapbox/standard-satellite",
-          text: "Standard Satellite",
-        },
-        { value: "mapbox://styles/mapbox/streets-v12", text: "Streets" },
-        { value: "mapbox://styles/mapbox/outdoors-v12", text: "Outdoors" },
-        { value: "mapbox://styles/mapbox/light-v11", text: "Light" },
-        { value: "mapbox://styles/mapbox/dark-v11", text: "Dark" },
-        { value: "mapbox://styles/mapbox/satellite-v9", text: "Satellite" },
-        {
-          value: "mapbox://styles/mapbox/satellite-streets-v12",
-          text: "Satellite Streets",
-        },
-        {
-          value: "mapbox://styles/mapbox/navigation-day-v1",
-          text: "Navigation Day",
-        },
-        {
-          value: "mapbox://styles/mapbox/navigation-night-v1",
-          text: "Navigation Night",
-        },
-      ];
-
-      mapStyles.forEach((style, index) => {
-        const option = document.createElement("option");
-        option.value = style.value;
-        option.textContent = style.text;
-        if (index === 0) option.selected = true;
-        styleSelector.appendChild(option);
-      });
-
-      styleMenu.appendChild(styleSelector);
-      document.body.appendChild(styleMenu);
-
-      // Adjust widths after elements are in the DOM
-      window.addEventListener("load", function () {
-        const statusWidth =
-          document.getElementById("connection-status").offsetWidth;
-        document.getElementById("style-menu").style.width = statusWidth + "px";
-      });
-
-      // Add a variable to track the current scene state
-      let lastSceneReset = 0;
-      let sceneResetInterval = 60000; // Reset every 60 seconds (increased from 15)
-      let isFirstLoad = true; // Track first load
-
-      // Add a flag to prevent multiple overlapping operations
-      let isProcessingDrones = false;
-
-      // Add a comprehensive cleanup function that can be called any time
-      function performFullCleanup() {
-        if (!window.tb || !threebox_initialized) return;
-
-        console.log("[INFO] Performing full scene cleanup");
-
-        try {
-          // First, process any pending removals
-          if (pendingRemovals.length > 0) {
-            pendingRemovals.forEach((drone) => {
-              try {
-                // Full removal process
-                if (drone && window.tb) {
-                  // Explicitly remove from scene
-                  window.tb.remove(drone);
-
-                  // Force dispose geometries and materials
-                  if (drone.geometry) drone.geometry.dispose();
-                  if (drone.material) {
-                    if (Array.isArray(drone.material)) {
-                      drone.material.forEach((m) => m.dispose());
-                    } else {
-                      drone.material.dispose();
-                    }
-                  }
-
-                  // Remove from parent if still attached
-                  if (drone.parent) drone.parent.remove(drone);
-                }
-              } catch (e) {
-                console.error(
-                  "[ERROR] Failed to remove drone from pending queue:",
-                  e,
-                );
-              }
-            });
-            pendingRemovals = [];
-          }
-
-          // Force complete scene scan - look for ANY object that might be a drone
-          // This is more aggressive than previous approach
-          if (window.tb && window.tb.world) {
-            // Get ALL objects in the scene recursively
-            const allObjects = [];
-            window.tb.world.traverse((object) => {
-              // Look for any object that might be a drone or has model components
-              if (
-                object &&
-                ((object.name &&
-                  (object.name.includes("drone") ||
-                    !isNaN(parseInt(object.name)) ||
-                    object.name.includes("Drone"))) ||
-                  (object.userData && object.userData.model))
-              ) {
-                allObjects.push(object);
-              }
-            });
-
-            // Get only the active drone UUIDs we want to keep
-            const activeUUIDs = new Set();
-            Object.keys(drones).forEach((name) => {
-              if (drones[name] && drones[name].uuid) {
-                activeUUIDs.add(drones[name].uuid);
-                // Also add children UUIDs that belong to this drone
-                if (drones[name].children) {
-                  drones[name].children.forEach((child) => {
-                    if (child.uuid) activeUUIDs.add(child.uuid);
-                  });
-                }
-              }
-            });
-
-            // Find and clean up orphaned objects
-            const orphanedObjects = allObjects.filter(
-              (obj) => obj.uuid && !activeUUIDs.has(obj.uuid),
-            );
-
-            if (orphanedObjects.length > 0) {
-              console.log(
-                `[WARN] Found ${orphanedObjects.length} orphaned objects in the scene`,
-              );
-              orphanedObjects.forEach((obj) => {
-                try {
-                  // Deep cleanup
-                  if (obj.parent) obj.parent.remove(obj);
-                  if (obj.geometry) obj.geometry.dispose();
-                  if (obj.material) {
-                    if (Array.isArray(obj.material)) {
-                      obj.material.forEach((m) => m.dispose());
-                    } else {
-                      obj.material.dispose();
-                    }
-                  }
-
-                  // Also try the threebox remove method
-                  if (window.tb.remove) {
-                    window.tb.remove(obj);
-                  }
-                } catch (e) {
-                  console.error("[ERROR] Failed to remove orphaned object:", e);
-                }
-              });
-            }
-
-            // Force a Three.js render update and clear caches
-            if (window.tb.renderer) {
-              window.tb.renderer.renderLists.dispose();
-            }
-          }
-
-          // Update last cleanup time
-          lastCleanupTime = Date.now();
-
-          // Force a refresh of the scene
-          if (window.tb.update) {
-            window.tb.update();
-          }
-        } catch (error) {
-          console.error("[ERROR] Error during full cleanup:", error);
-        }
-      }
-
-      // Add a more aggressive "nuclear option" to completely reset the scene
-      function resetEntireScene() {
-        if (!window.tb || !threebox_initialized) return;
-        if (isProcessingDrones) {
-          console.log(
-            "[WARN] Skipping scene reset - drone processing in progress",
-          );
-          return;
-        }
-
-        console.log("[INFO] RESETTING ENTIRE SCENE");
-
-        try {
-          isProcessingDrones = true;
-
-          // Store current drone data for recreation
-          const currentDroneData = Object.keys(drones).map((name) => {
-            const drone = drones[name];
-            return {
-              name: name,
-              coordinates: drone.coordinates ? [...drone.coordinates] : null,
-              rotation: drone.currentRotation
-                ? { ...drone.currentRotation }
-                : { x: 45, y: 0, z: 0 },
-            };
-          });
-
-          console.log(
-            `[INFO] Stored ${currentDroneData.length} drones for recreation`,
-          );
-
-          // Clear tracking objects BEFORE scene cleanup to prevent race conditions
-          const oldDrones = { ...drones };
-          drones = {};
-          droneUUIDs = {};
-          pendingRemovals = [];
-
-          // Only remove objects that are actually drones, not the entire scene
-          const dronesToRemove = [];
-          if (window.tb && window.tb.world) {
-            window.tb.world.traverse((object) => {
-              // Look specifically for drone objects
-              if (
-                object &&
-                object.name &&
-                (object.name.includes("drone") ||
-                  !isNaN(parseInt(object.name)) ||
-                  object.name.includes("Drone"))
-              ) {
-                dronesToRemove.push(object);
-              }
-            });
-
-            // Remove drones in a separate loop to avoid traversal issues
-            if (dronesToRemove.length > 0) {
-              console.log(
-                `[INFO] Removing ${dronesToRemove.length} drone objects from scene`,
-              );
-              for (const obj of dronesToRemove) {
-                try {
-                  // Remove from parent
-                  if (obj.parent) obj.parent.remove(obj);
-
-                  // Dispose resources
-                  if (obj.geometry) obj.geometry.dispose();
-                  if (obj.material) {
-                    if (Array.isArray(obj.material)) {
-                      obj.material.forEach((m) => m.dispose());
-                    } else {
-                      obj.material.dispose();
-                    }
-                  }
-
-                  // Try threebox remove
-                  if (window.tb.remove) {
-                    window.tb.remove(obj);
-                  }
-                } catch (e) {
-                  console.error(
-                    "[ERROR] Failed to remove object during reset:",
-                    e,
-                  );
-                }
-              }
-            } else {
-              console.log("[WARN] No drone objects found to remove");
-            }
-          }
-
-          // Update timestamp
-          lastSceneReset = Date.now();
-
-          // Force a scene update
-          if (window.tb && window.tb.update) {
-            window.tb.update();
-          }
-
-          // Recreate drones with a delay
-          console.log(
-            `[INFO] Will recreate ${currentDroneData.length} drones after reset`,
-          );
-          setTimeout(() => {
-            try {
-              if (currentDroneData.length > 0) {
-                console.log(
-                  `[INFO] Recreating ${currentDroneData.length} drones after reset`,
-                );
-                let recreationPromises = [];
-
-                // Recreate each drone
-                currentDroneData.forEach((droneData) => {
-                  if (droneData.coordinates) {
-                    const promise = createNewDrone(
-                      droneData.name,
-                      droneData.coordinates,
-                      droneData.rotation,
-                    );
-                    if (promise) recreationPromises.push(promise);
-                  }
-                });
-
-                // Once all drones are recreated
-                Promise.all(recreationPromises)
-                  .then((newDrones) => {
-                    console.log(
-                      `[INFO] Successfully recreated ${newDrones.filter(Boolean).length} drones`,
-                    );
-                  })
-                  .catch((err) => {
-                    console.error("[ERROR] Error recreating drones:", err);
-                  })
-                  .finally(() => {
-                    isProcessingDrones = false;
-                  });
-              } else {
-                isProcessingDrones = false;
-              }
-            } catch (e) {
-              console.error("[ERROR] Error during drone recreation:", e);
-              isProcessingDrones = false;
-            }
-          }, 500);
-
-          isFirstLoad = false;
-        } catch (error) {
-          console.error("[ERROR] Error during scene reset:", error);
-          isProcessingDrones = false;
-        }
-      }
-
-      // Helper function to create a new drone
-      function createNewDrone(name, coordinates, rotation) {
-        if (!window.tb || !threebox_initialized) {
-          console.error(
-            "[ERROR] Cannot create drone - threebox not initialized",
-          );
-          return null;
-        }
-
-        try {
-          // Generate a UUID for this drone
-          const cleanName = String(name).replace("Drone ", "");
-          const uuid =
-            "drone_" +
-            Date.now() +
-            "_" +
-            Math.floor(Math.random() * 1000) +
-            "_" +
-            cleanName;
-          droneUUIDs[cleanName] = uuid;
-
-          var options = {
-            obj: "../assets/models/drone.glb",
-            type: "gltf",
-            scale: 0.5,
-            units: "meters",
-            rotation: rotation || { x: 45, y: 0, z: 0 },
-          };
-
-          // Create a promise to handle the async nature of loadObj
-          return new Promise((resolve, reject) => {
-            try {
-              window.tb.loadObj(options, function (model) {
-                try {
-                  let drone = model.setCoords(coordinates);
-                  drone.name = cleanName;
-                  drone.uuid = uuid; // Set custom UUID
-                  const formattedName = `Drone ${cleanName}`;
-
-                  drone.addTooltip(
-                    ` ${formattedName}<br>
-                                (${coordinates[0].toFixed(6)}, ${coordinates[1].toFixed(6)}, ${coordinates[2].toFixed(1)})<br>
-                                P:${rotation.x.toFixed(1)}° Y:${rotation.y.toFixed(1)}° R:${rotation.z.toFixed(1)}°
-                                `,
-                    true,
-                  );
-
-                  // Store coordinates and rotation for smooth transitions
-                  drone.targetCoords = coordinates;
-                  drone.currentRotation = { ...rotation };
-                  drone.targetRotation = { ...rotation };
-                  drone.missedUpdates = 0;
-                  drone.timestamp = Date.now();
-
-                  // Set up animations if available
-                  if (model.animations && model.animations.length > 0) {
-                    drone.mixer = new THREE.AnimationMixer(model);
-                    model.animations.forEach((animation) => {
-                      let action = drone.mixer.clipAction(animation);
-                      action.play();
-                    });
-                    drone.lastUpdate = Date.now();
-                  }
-
-                  // Add to scene and tracking
-                  window.tb.add(drone);
-                  drones[cleanName] = drone;
-                  resolve(drone);
-                } catch (e) {
-                  console.error(
-                    `[ERROR] Error setting up drone ${cleanName}:`,
-                    e,
-                  );
-                  reject(e);
-                }
-              });
-            } catch (e) {
-              console.error(
-                `[ERROR] Error loading drone model for ${cleanName}:`,
-                e,
-              );
-              reject(e);
-            }
-          });
-        } catch (error) {
-          console.error("[ERROR] Error creating drone:", error);
-          return null;
-        }
-      }
-
-      // Connection function with exponential backoff
-      function connectWebSocket() {
-        // Connect to the correct WebSocket server URL at port 8051
-        const protocol = location.protocol === "https:" ? "wss:" : "ws:";
-        const host = location.hostname || "localhost";
-        const ws = new WebSocket(`${protocol}//${host}:8051`);
-
-        ws.onopen = () => {
-          console.log("[INFO] WebSocket connected");
-          connectionStatus.textContent = "WebSocket: Connected";
-          connectionStatus.style.backgroundColor = "#98C379";
-          // Reset reconnect delay on successful connection
-          reconnectDelay = 1000;
-          lastMessageTime = Date.now();
-        };
-
-        ws.onclose = () => {
-          console.log("[INFO] WebSocket disconnected. Reconnecting...");
-          connectionStatus.textContent = "WebSocket: Disconnected";
-          connectionStatus.style.backgroundColor = "#e06c75";
-
-          // Implement exponential backoff for reconnection
-          setTimeout(connectWebSocket, reconnectDelay);
-          // Increase delay for next attempt (with max cap)
-          reconnectDelay = Math.min(reconnectDelay * 1.5, maxReconnectDelay);
-        };
-
-        ws.onerror = (error) => {
-          console.error("[ERROR] WebSocket error:", error);
-          connectionStatus.textContent = "WebSocket: Error";
-          connectionStatus.style.backgroundColor = "#e06c75";
-        };
-
-        ws.onmessage = function (event) {
-          lastMessageTime = Date.now(); // Update last message time
-
-          try {
-            const data = JSON.parse(event.data);
-
-            // Exit early if no data or empty arrays
-            if (!data || !data.droneCoords || data.droneCoords.length === 0) {
-              console.log("[WARN] Empty data received, skipping update");
-              return;
-            }
-
-            // Skip if we're currently processing drones or resetting
-            if (isProcessingDrones) {
-              console.log("[WARN] Skipping update - already processing drones");
-              return;
-            }
-
-            // Check if we need to reset the scene - but don't do it too often
-            const now = Date.now();
-            if (now - lastSceneReset > sceneResetInterval) {
-              // Only reset if we've gone a while without a reset
-              resetEntireScene();
-              // Allow a short delay for the scene to reset before processing new data
-              setTimeout(() => processNewDroneData(data), 1000);
-              return;
-            }
-
-            processNewDroneData(data);
-          } catch (error) {
-            console.error("Error processing message:", error);
-          }
-        };
-
-        // Extract drone data processing to a separate function for clarity
-        function processNewDroneData(data) {
-          if (!window.tb || !threebox_initialized) {
-            console.error(
-              "[ERROR] Cannot process drone data - threebox not initialized",
-            );
-            return;
-          }
-
-          // Set processing flag to prevent overlapping operations
-          isProcessingDrones = true;
-
-          try {
-            let newDrones = {};
-            let newCoords = data.droneCoords;
-            let droneNames = data.droneNames;
-            let dronePitch = data.dronePitch;
-            let droneYaw = data.droneYaw;
-            let droneRoll = data.droneRoll;
-
-            // Process pending removals before updating with new data
-            if (pendingRemovals.length > 0 && window.tb) {
-              console.log(
-                `[INFO] Processing ${pendingRemovals.length} pending drone removals`,
-              );
-              pendingRemovals.forEach((drone) => {
-                try {
-                  // Full removal process
-                  if (drone && window.tb) {
-                    // Explicitly remove from scene
-                    window.tb.remove(drone);
-
-                    // Force dispose geometries and materials
-                    if (drone.geometry) drone.geometry.dispose();
-                    if (drone.material) {
-                      if (Array.isArray(drone.material)) {
-                        drone.material.forEach((m) => m.dispose());
-                      } else {
-                        drone.material.dispose();
-                      }
-                    }
-
-                    // Remove from parent if still attached
-                    if (drone.parent) drone.parent.remove(drone);
-                  }
-                } catch (e) {
-                  console.error("[ERROR] Failed to remove drone:", e);
-                }
-              });
-              pendingRemovals = [];
-            }
-
-            // First, mark all existing drones as candidates for removal
-            const activeDroneNames = new Set();
-            for (let i = 0; i < newCoords.length; i++) {
-              if (droneNames[i] && droneNames[i][0]) {
-                const cleanName = droneNames[i][0].replace("Drone ", "");
-                activeDroneNames.add(cleanName);
-              }
-            }
-
-            // Keep track of drone update promises
-            let droneUpdatePromises = [];
-
-            // Process all drones in the latest data
-            for (let i = 0; i < newCoords.length; i++) {
-              let name = droneNames[i];
-              if (!name || !name[0]) {
-                console.warn("[WARN] Invalid drone name at index", i);
-                continue;
-              }
-
-              // Clean up the name format to ensure consistency
-              const cleanName = name[0].replace("Drone ", "");
-              const formattedName = `Drone ${cleanName}`;
-
-              let coords;
-              try {
-                coords = newCoords[i][0].split(",").map(Number);
-                // Validation check for coordinates
-                if (coords.length !== 3 || coords.some(isNaN)) {
-                  console.warn("[WARN] Invalid coords for drone", name, coords);
-                  continue;
-                }
-              } catch (e) {
-                console.error(
-                  "[ERROR] Failed to parse coordinates for drone",
-                  name,
-                  e,
-                );
-                continue;
-              }
-
-              // Get rotation values and ensure they're numeric
-              const pitch = parseFloat(dronePitch[i][0]) || 0;
-              const yaw = parseFloat(droneYaw[i][0]) || 0;
-              const roll = parseFloat(droneRoll[i][0]) || 0;
-
-              if (drones[cleanName]) {
-                // Update existing drone with lerp
-                const drone = drones[cleanName];
-
-                // Reset missed updates counter since we got valid data
-                drone.missedUpdates = 0;
-
-                // Store target position and rotation
-                drone.targetCoords = coords;
-                drone.targetRotation = {
-                  x: pitch,
-                  y: yaw,
-                  z: roll,
-                };
-
-                // Store current rotation for interpolation
-                if (!drone.currentRotation) {
-                  drone.currentRotation = {
-                    x: pitch,
-                    y: yaw,
-                    z: roll,
-                  };
-                }
-
-                // Update the tooltip with latest data
-                if (drone.updateTooltip) {
-                  drone.updateTooltip(` ${formattedName}<br>
-                                (${coords[0].toFixed(6)}, ${coords[1].toFixed(6)}, ${coords[2].toFixed(1)})<br>
-                                P:${pitch.toFixed(1)}° Y:${yaw.toFixed(1)}° R:${roll.toFixed(1)}°
-                                `);
-                }
-
-                newDrones[cleanName] = drone;
-              } else {
-                // Create a new drone
-                const rotation = { x: pitch, y: yaw, z: roll };
-                const dronePromise = createNewDrone(
-                  cleanName,
-                  coords,
-                  rotation,
-                );
-                if (dronePromise) {
-                  droneUpdatePromises.push(
-                    dronePromise.then((drone) => {
-                      if (drone) newDrones[cleanName] = drone;
-                      return drone;
-                    }),
-                  );
-                }
-              }
-            }
-
-            // Wait for all drone creations to complete
-            Promise.all(droneUpdatePromises)
-              .then((results) => {
-                // Update the main drones object with the newly processed drones
-                // Keep any existing drones that we didn't process in this update
-                for (let name in drones) {
-                  if (!newDrones[name]) {
-                    newDrones[name] = drones[name];
-                  }
-                }
-
-                // Set the global drones object
-                drones = newDrones;
-              })
-              .catch((err) => {
-                console.error("[ERROR] Error updating drones:", err);
-              })
-              .finally(() => {
-                // Reset the processing flag
-                isProcessingDrones = false;
-              });
-          } catch (error) {
-            console.error("[ERROR] Error in processNewDroneData:", error);
-            isProcessingDrones = false;
-          }
-        }
-
-        return ws;
-      }
-
-      // Start connecting to WebSocket immediately
-      websocket = connectWebSocket();
-
-      // Start a periodic check for message timeouts
-      setInterval(() => {
-        const now = Date.now();
-        if (now - lastMessageTime > messageTimeout) {
-          if (websocket.readyState === WebSocket.OPEN) {
-            console.warn(
-              "[WARN] No messages received for",
-              (now - lastMessageTime) / 1000,
-              "seconds",
-            );
-            connectionStatus.textContent = "WebSocket: No Data";
-            connectionStatus.style.backgroundColor = "#E5C07B"; // Yellow for warning
-          }
-        }
-      }, 1000);
-
-      // Initialize a map
       const map = new mapboxgl.Map({
         container: "map",
-        style: "mapbox://styles/mapbox/standard",
-        center: origin,
-        pitch: 70,
-        bearing: 0,
+        style: STYLES.Standard,
+        center: ORIGIN,
         zoom: 16.5,
+        pitch: 70,
         antialias: true,
-        webGLContextAttributes: contextOptions, // Add WebGL context options
-        trackResize: true,
-        collectResourceTiming: false,
-        enableEventLogging: false, // Disable Mapbox events logging
-        crossSourceCollisions: false,
       });
-
-      // Add full screen controls to the map.
       map.addControl(new mapboxgl.FullscreenControl());
-      // Add zoom and rotation controls to the map.
       map.addControl(new mapboxgl.NavigationControl());
+      map.on("style.load", addLayers);
 
-      // Add geolocate control to the map.
-      map.addControl(
-        new mapboxgl.GeolocateControl({
-          positionOptions: {
-            enableHighAccuracy: true,
-          },
-          trackUserLocation: true,
-        }),
-      );
+      const styleSelect = document.getElementById("style");
+      for (const [name, url] of Object.entries(STYLES)) {
+        styleSelect.add(new Option(name, url));
+      }
+      styleSelect.onchange = () => map.setStyle(styleSelect.value);
 
-      // Immediately initialize the 3D layer after map style is ready
-      map.on("style.load", function () {
-        console.log(
-          "[INFO] Map style loaded, initializing terrain and 3D layer",
-        );
-        try {
-          // Add terrain source if it doesn't exist
-          if (!map.getSource("mapbox-dem")) {
-            map.addSource("mapbox-dem", {
-              type: "raster-dem",
-              url: "mapbox://mapbox.terrain-rgb",
-            });
-          }
-
-          map.setTerrain({
-            source: "mapbox-dem",
-            exaggeration: 1.5,
-          });
-
-          // Wait longer before first scene reset to ensure everything is loaded
-          setTimeout(() => {
-            console.log("[INFO] Running initial scene preparation");
-            // Don't do a full reset on initial load, just clear any stale objects
-            performFullCleanup();
-          }, 2000);
-
-          // Add less aggressive cleanup intervals
-          setInterval(function () {
-            if (threebox_initialized && !isProcessingDrones) {
-              performFullCleanup();
-            }
-          }, 15000); // Run every 15 seconds (increased from 5)
-
-          // Add a less frequent scene reset (every 2 minutes)
-          setInterval(function () {
-            if (threebox_initialized && window.tb && !isProcessingDrones) {
-              resetEntireScene();
-            }
-          }, 120000); // Every 2 minutes (increased from 30 seconds)
-
-          // Add the 3D layer if it doesn't exist
-          if (!map.getLayer("custom_layer")) {
-            map.addLayer({
-              id: "custom_layer",
-              type: "custom",
-              renderingMode: "3d",
-              onAdd: function (map, mbxContext) {
-                console.log("[INFO] Initializing Threebox");
-                window.tb = new Threebox(map, mbxContext, {
-                  defaultLights: true,
-                  enableSelectingFeatures: true,
-                  enableSelectingObjects: true,
-                  enableDraggingObjects: true,
-                  enableRotatingObjects: true,
-                  enableTooltips: true,
-                });
-                threebox_initialized = true; // Mark as initialized
-                console.log("[INFO] Threebox initialization complete");
-              },
-              render: function (gl, matrix) {
-                // Update animations
-                const now = Date.now();
-                Object.values(drones).forEach((drone) => {
-                  if (drone.mixer) {
-                    const delta = (now - (drone.lastUpdate || now)) / 1000;
-                    drone.mixer.update(delta);
-                    drone.lastUpdate = now;
-                  }
-
-                  // Smooth position and rotation updates
-                  if (drone.targetCoords && drone.coordinates) {
-                    // Interpolation factor (adjust this value to control smoothing)
-                    const lerpFactor = 0.2; // Increased for smoother animation
-
-                    // Interpolate position
-                    const newCoords = [
-                      drone.coordinates[0] +
-                        (drone.targetCoords[0] - drone.coordinates[0]) *
-                          lerpFactor,
-                      drone.coordinates[1] +
-                        (drone.targetCoords[1] - drone.coordinates[1]) *
-                          lerpFactor,
-                      drone.coordinates[2] +
-                        (drone.targetCoords[2] - drone.coordinates[2]) *
-                          lerpFactor,
-                    ];
-                    drone.setCoords(newCoords);
-
-                    // Interpolate rotation
-                    if (drone.targetRotation && drone.currentRotation) {
-                      const newRotation = {
-                        x:
-                          drone.currentRotation.x +
-                          (drone.targetRotation.x - drone.currentRotation.x) *
-                            lerpFactor,
-                        y:
-                          drone.currentRotation.y +
-                          (drone.targetRotation.y - drone.currentRotation.y) *
-                            lerpFactor,
-                        z:
-                          drone.currentRotation.z +
-                          (drone.targetRotation.z - drone.currentRotation.z) *
-                            lerpFactor,
-                      };
-                      drone.setRotation(newRotation);
-                      drone.currentRotation = newRotation;
-                    }
-
-                    // Check if drone is too old (more than 60 seconds without updates)
-                    if (drone.timestamp && now - drone.timestamp > 60000) {
-                      console.log(
-                        `[WARN] Removing stale drone ${drone.name} (age: ${(now - drone.timestamp) / 1000}s)`,
-                      );
-                      pendingRemovals.push(drone);
-                      delete drones[drone.name];
-                      if (droneUUIDs[drone.name]) {
-                        delete droneUUIDs[drone.name];
-                      }
-                    }
-                  }
-                });
-                if (window.tb) {
-                  window.tb.update();
-                }
-              },
-            });
-          } else {
-            // If layer already exists, just mark as initialized
-            threebox_initialized = true;
-            console.log("[INFO] 3D layer already exists");
-          }
-        } catch (error) {
-          console.error("[ERROR] Failed to initialize 3D layer:", error);
+      // Runs on every style load: a new style drops all sources and layers.
+      function addLayers() {
+        map.addSource("dem", { type: "raster-dem", url: "mapbox://mapbox.terrain-rgb" });
+        map.setTerrain({ source: "dem", exaggeration: 1.5 });
+        for (const id of ["route", "jam", "tethers", "ghosts", "rings"]) {
+          map.addSource(id, { type: "geojson", data: collection([]) });
         }
+        map.addLayer({
+          id: "route",
+          type: "line",
+          source: "route",
+          paint: { "line-color": "#ffffff", "line-opacity": 0.5, "line-width": 2, "line-dasharray": [2, 2] },
+        });
+        map.addLayer({
+          id: "jam-fill",
+          type: "fill",
+          source: "jam",
+          paint: { "fill-color": "#E5C07B", "fill-opacity": ["case", ["get", "active"], 0.25, 0.05] },
+        });
+        map.addLayer({
+          id: "jam-edge",
+          type: "line",
+          source: "jam",
+          paint: { "line-color": "#E5C07B", "line-width": 2, "line-dasharray": [3, 2] },
+        });
+        map.addLayer({
+          id: "tethers",
+          type: "line",
+          source: "tethers",
+          paint: { "line-color": "#E06C75", "line-width": 1.5, "line-dasharray": [1, 1] },
+        });
+        map.addLayer({
+          id: "ghosts",
+          type: "circle",
+          source: "ghosts",
+          paint: {
+            "circle-radius": zoomed(3, 8),
+            "circle-color": "rgba(0,0,0,0)",
+            "circle-stroke-color": "#E06C75",
+            "circle-stroke-width": 2,
+            "circle-pitch-alignment": "map",
+          },
+        });
+        map.addLayer({
+          id: "halo",
+          type: "circle",
+          source: "rings",
+          filter: ["==", ["get", "flagged"], 1],
+          paint: {
+            "circle-radius": zoomed(9, 24),
+            "circle-color": "rgba(97,175,239,0.3)",
+            "circle-stroke-color": "#61AFEF",
+            "circle-stroke-width": 2,
+            "circle-pitch-alignment": "map",
+          },
+        });
+        map.addLayer({
+          id: "rings",
+          type: "circle",
+          source: "rings",
+          paint: {
+            "circle-radius": zoomed(5, 14),
+            "circle-color": "rgba(0,0,0,0.35)",
+            "circle-stroke-color": ["coalesce", ["get", "color"], "#ffffff"],
+            "circle-stroke-width": 3,
+            "circle-pitch-alignment": "map",
+          },
+        });
+        map.addLayer({
+          id: "labels",
+          type: "symbol",
+          source: "rings",
+          layout: {
+            "text-field": ["concat", "UAV ", ["to-string", ["get", "vehicle"]]],
+            "text-size": 11,
+            "text-offset": [0, 1.6],
+          },
+          paint: { "text-color": "#ffffff", "text-halo-color": "#000000", "text-halo-width": 1 },
+        });
+        map.addLayer({
+          id: "drones",
+          type: "custom",
+          renderingMode: "3d",
+          onAdd(m, gl) {
+            tb = window.tb = new Threebox(m, gl, { defaultLights: true, enableTooltips: true });
+            for (const id of Object.keys(drones)) delete drones[id];
+            applyFrame();
+          },
+          render: animate,
+        });
+      }
+
+      function animate() {
+        let moving = false;
+        for (const d of Object.values(drones)) {
+          if (!d.model) continue;
+          const c = d.model.coordinates;
+          const gap = Math.abs(c[0] - d.target[0]) + Math.abs(c[1] - d.target[1]);
+          d.model.setCoords(gap > 5e-4 ? d.target : c.map((v, i) => v + (d.target[i] - v) * LERP));
+          d.model.setRotation(d.rotation);
+          moving ||= gap > 1e-7;
+        }
+        tb.update();
+        if (moving) map.triggerRepaint();
+      }
+
+      function applyFrame() {
+        const rows = frame.filter((d) => d.lon != null && d.lat != null);
+        if (tb) {
+          const ids = new Set(rows.map((d) => String(d.vehicle)));
+          for (const id of Object.keys(drones)) if (!ids.has(id)) removeDrone(id);
+          rows.forEach(upsertDrone);
+        }
+        drawOverlays(rows);
+        document.getElementById("legend").style.display = scene.scenario === "sentinel" ? "block" : "none";
+        map.triggerRepaint();
+      }
+
+      function upsertDrone(row) {
+        const id = String(row.vehicle);
+        const d = drones[id] || (drones[id] = { model: null });
+        d.target = [row.lon, row.lat, row.alt ?? 50];
+        d.rotation = { x: row.pitch ?? 0, y: row.roll ?? 0, z: -(row.yaw ?? 0) };
+        if (d.model || d.loading) return;
+        d.loading = true;
+        const owner = tb;
+        tb.loadObj(
+          { obj: MODEL, type: "gltf", scale: 0.5, units: "meters", rotation: { x: 90, y: 0, z: 0 } },
+          (model) => {
+            if (owner !== tb || drones[id] !== d) return; // style changed or drone left meanwhile
+            model.setCoords(d.target);
+            model.addTooltip(`UAV ${id}`, true);
+            tb.add(model);
+            d.model = model;
+          },
+        );
+      }
+
+      function removeDrone(id) {
+        if (drones[id].model) tb.remove(drones[id].model);
+        delete drones[id];
+      }
+
+      function drawOverlays(rows) {
+        if (!map.getSource("rings")) return;
+        const point = (lonlat, props) => ({ type: "Feature", geometry: { type: "Point", coordinates: lonlat }, properties: props });
+        const ghosts = rows.filter((d) => d.gnss_lon != null && metres([d.lon, d.lat], [d.gnss_lon, d.gnss_lat]) > GHOST_METRES);
+        map.getSource("rings").setData(
+          collection(rows.map((d) => point([d.lon, d.lat], { ...d, color: COLORS[d.status] }))),
+        );
+        map.getSource("ghosts").setData(collection(ghosts.map((d) => point([d.gnss_lon, d.gnss_lat], {}))));
+        map.getSource("tethers").setData(
+          collection(
+            ghosts.map((d) => ({
+              type: "Feature",
+              geometry: { type: "LineString", coordinates: [[d.lon, d.lat], [d.gnss_lon, d.gnss_lat]] },
+            })),
+          ),
+        );
+        const jam = scene.jam_lon != null
+          ? [{ type: "Feature", geometry: circle([scene.jam_lon, scene.jam_lat], scene.jam_radius), properties: { active: !!scene.jam_active } }]
+          : [];
+        map.getSource("jam").setData(collection(jam));
+        const route = scene.route ? [{ type: "Feature", geometry: { type: "LineString", coordinates: JSON.parse(scene.route) } }] : [];
+        map.getSource("route").setData(collection(route));
+      }
+
+      map.on("click", "rings", (e) => {
+        const d = e.features[0].properties;
+        const rows = [
+          ["status", d.status],
+          ["flagged", d.flagged == null ? null : d.flagged ? "yes" : "no"],
+          ["supervisor", d.agent],
+          ["altitude", d.alt != null && `${Number(d.alt).toFixed(1)} m`],
+          ["speed", d.speed != null && `${Number(d.speed).toFixed(1)} m/s`],
+          ["heading", d.yaw != null && `${Number(d.yaw).toFixed(0)}°`],
+        ].filter(([, v]) => v != null && v !== false && v !== "null");
+        new mapboxgl.Popup()
+          .setLngLat(e.lngLat)
+          .setHTML(`<b>UAV ${d.vehicle}</b><br>` + rows.map(([k, v]) => `${k}: ${v}`).join("<br>"))
+          .addTo(map);
       });
+      map.on("mouseenter", "rings", () => (map.getCanvas().style.cursor = "pointer"));
+      map.on("mouseleave", "rings", () => (map.getCanvas().style.cursor = ""));
 
-      // Style selector event handler
-      document.addEventListener("DOMContentLoaded", function () {
-        document
-          .getElementById("style-selector")
-          .addEventListener("change", function () {
-            const previousDrones = drones; // Store current drone data
-            const previousUUIDs = droneUUIDs; // Store UUIDs too
-            drones = {};
-            droneUUIDs = {};
-            pendingRemovals = [];
-            threebox_initialized = false; // Reset initialization flag
+      function zoomed(min, max) {
+        return ["interpolate", ["exponential", 2], ["zoom"], 15, min, 19, max];
+      }
 
-            map.setStyle(this.value);
+      function collection(features) {
+        return { type: "FeatureCollection", features };
+      }
 
-            // Listen for style load event to re-add custom layers
-            map.once("style.load", function () {
-              // Re-add terrain
-              map.addSource("mapbox-dem", {
-                type: "raster-dem",
-                url: "mapbox://mapbox.terrain-rgb",
-              });
+      function metres(a, b) {
+        const k = Math.cos((a[1] * Math.PI) / 180);
+        return Math.hypot((a[0] - b[0]) * 111320 * k, (a[1] - b[1]) * 110540);
+      }
 
-              map.setTerrain({
-                source: "mapbox-dem",
-                exaggeration: 1.5,
-              });
+      function circle(center, radius, steps = 64) {
+        const k = Math.cos((center[1] * Math.PI) / 180);
+        const ring = Array.from({ length: steps + 1 }, (_, i) => {
+          const a = (2 * Math.PI * i) / steps;
+          return [center[0] + (radius * Math.cos(a)) / (111320 * k), center[1] + (radius * Math.sin(a)) / 110540];
+        });
+        return { type: "Polygon", coordinates: [ring] };
+      }
 
-              // Re-add the custom layer for 3D models
-              map.addLayer({
-                id: "custom_layer",
-                type: "custom",
-                renderingMode: "3d",
-                onAdd: function (map, mbxContext) {
-                  window.tb = new Threebox(map, mbxContext, {
-                    defaultLights: true,
-                    enableSelectingFeatures: true,
-                    enableSelectingObjects: true,
-                    enableDraggingObjects: true,
-                    enableRotatingObjects: true,
-                    enableTooltips: true,
-                  });
+      function setStatus(text, color) {
+        const el = document.getElementById("status");
+        el.textContent = `WebSocket: ${text}`;
+        el.style.background = color;
+        styleSelect.style.width = `${el.offsetWidth}px`;
+      }
 
-                  // Re-add drones that were visible before style change
-                  if (
-                    previousDrones &&
-                    Object.keys(previousDrones).length > 0
-                  ) {
-                    console.log("[INFO] Reloading drones after style change");
-                    Object.entries(previousDrones).forEach(
-                      ([name, oldDrone]) => {
-                        if (oldDrone.coordinates) {
-                          // Reuse the previous UUID if available
-                          if (previousUUIDs[name]) {
-                            droneUUIDs[name] = previousUUIDs[name];
-                          }
-
-                          var options = {
-                            obj: "../assets/models/drone.glb",
-                            type: "gltf",
-                            scale: 0.5,
-                            units: "meters",
-                            rotation: oldDrone.currentRotation || {
-                              x: 0,
-                              y: 0,
-                              z: 0,
-                            },
-                          };
-
-                          window.tb.loadObj(options, function (model) {
-                            let drone = model.setCoords(oldDrone.coordinates);
-                            drone.name = name;
-                            drone.uuid = droneUUIDs[name];
-                            drone.addTooltip(
-                              ` ${name}<br>
-                                            (${oldDrone.coordinates[0].toFixed(6)}, ${oldDrone.coordinates[1].toFixed(6)}, ${oldDrone.coordinates[2].toFixed(1)})<br>
-                                            P:${(oldDrone.currentRotation?.x || 0).toFixed(1)}° Y:${(oldDrone.currentRotation?.y || 0).toFixed(1)}° R:${(oldDrone.currentRotation?.z || 0).toFixed(1)}°
-                                            `,
-                              true,
-                            );
-
-                            if (
-                              model.animations &&
-                              model.animations.length > 0
-                            ) {
-                              drone.mixer = new THREE.AnimationMixer(model);
-                              model.animations.forEach((animation) => {
-                                let action = drone.mixer.clipAction(animation);
-                                action.play();
-                              });
-                              drone.lastUpdate = Date.now();
-                            }
-
-                            window.tb.add(drone);
-                            drones[name] = drone;
-                          });
-                        }
-                      },
-                    );
-                  }
-                },
-                render: function (gl, matrix) {
-                  // Update animations
-                  const now = Date.now();
-                  Object.values(drones).forEach((drone) => {
-                    if (drone.mixer) {
-                      const delta = (now - (drone.lastUpdate || now)) / 1000;
-                      drone.mixer.update(delta);
-                      drone.lastUpdate = now;
-                    }
-
-                    // Smooth position and rotation updates
-                    if (drone.targetCoords && drone.coordinates) {
-                      // Interpolation factor (adjust this value to control smoothing)
-                      const lerpFactor = 0.15; // Increased from 0.1 for smoother animation
-
-                      // Interpolate position
-                      const newCoords = [
-                        drone.coordinates[0] +
-                          (drone.targetCoords[0] - drone.coordinates[0]) *
-                            lerpFactor,
-                        drone.coordinates[1] +
-                          (drone.targetCoords[1] - drone.coordinates[1]) *
-                            lerpFactor,
-                        drone.coordinates[2] +
-                          (drone.targetCoords[2] - drone.coordinates[2]) *
-                            lerpFactor,
-                      ];
-                      drone.setCoords(newCoords);
-
-                      // Interpolate rotation
-                      if (drone.targetRotation && drone.currentRotation) {
-                        const newRotation = {
-                          x:
-                            drone.currentRotation.x +
-                            (drone.targetRotation.x - drone.currentRotation.x) *
-                              lerpFactor,
-                          y:
-                            drone.currentRotation.y +
-                            (drone.targetRotation.y - drone.currentRotation.y) *
-                              lerpFactor,
-                          z:
-                            drone.currentRotation.z +
-                            (drone.targetRotation.z - drone.currentRotation.z) *
-                              lerpFactor,
-                        };
-                        drone.setRotation(newRotation);
-                        drone.currentRotation = newRotation;
-                      }
-                    }
-                  });
-                  if (window.tb) {
-                    window.tb.update();
-                  }
-                },
-              });
-
-              // At the end of initialization, mark as ready
-              threebox_initialized = true;
-            });
-          });
-      });
+      function connect(delay = 1000) {
+        const ws = new WebSocket(`ws://${location.hostname || "localhost"}:8051`);
+        ws.onopen = () => {
+          delay = 1000;
+          setStatus("Connected", "#98C379");
+        };
+        ws.onclose = () => {
+          setStatus("Disconnected", "#E06C75");
+          setTimeout(() => connect(Math.min(delay * 1.5, 5000)), delay);
+        };
+        ws.onmessage = (event) => {
+          ({ drones: frame, scene } = JSON.parse(event.data));
+          applyFrame();
+          if (scene.t != null) setStatus(`Connected · t = ${Number(scene.t).toFixed(1)} s`, "#98C379");
+        };
+      }
+      connect();
     </script>
   </body>
 </html>

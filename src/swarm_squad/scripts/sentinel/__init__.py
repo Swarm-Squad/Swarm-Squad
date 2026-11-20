@@ -3,6 +3,7 @@ Sentinel: a UAV formation under GNSS spoofing and jamming, watched by LLM superv
 """
 
 import argparse
+import time
 
 from swarm_squad import config
 
@@ -32,9 +33,25 @@ def main(argv=None):
     sup.add_argument("--workers", type=int, default=4)
     sup.add_argument("--episodes", type=int, help="Only the first N episodes")
 
+    rep = sub.add_parser("replay", help="Stream a stored episode to the web app")
+    rep.add_argument("episode", type=int)
+    rep.add_argument("--name", default="train")
+    rep.add_argument("--speed", type=float, default=1.0)
+
+    parser.add_argument(
+        "--seed", type=int, help="Seed of the live episode (default: random)"
+    )
+    parser.add_argument("--speed", type=float, default=1.0, help="Live playback speed")
+
     args = parser.parse_args(argv)
     from swarm_squad.scripts.sentinel import dataset
 
+    if args.command is None:
+        seed = args.seed if args.seed is not None else int(time.time())
+        dataset.generate("live", 1, seed)
+        return _follow("live", 0, args.speed)
+    if args.command == "replay":
+        return _follow(args.name, args.episode, args.speed)
     if args.command == "generate":
         dataset.generate(
             args.name,
@@ -51,6 +68,18 @@ def main(argv=None):
 
         llm = Ollama(args.url, args.model, args.embed_model)
         dataset.supervise_all(args.name, llm, args.workers, args.episodes)
-    else:
-        parser.print_help()
+    return 0
+
+
+def _follow(name, eid, speed):
+    """Play an episode to the store until it ends (Ctrl+C stops early)."""
+    from swarm_squad.scripts.sentinel import replay
+
+    replay.play(name, eid, speed)
+    print(f"Playing {name} episode {eid}; open http://127.0.0.1:8050/map to watch.")
+    try:
+        while not replay.status()["done"]:
+            time.sleep(0.5)
+    except KeyboardInterrupt:
+        replay.pause()
     return 0
