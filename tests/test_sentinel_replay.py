@@ -1,38 +1,16 @@
 import time
 
-import numpy as np
 import pytest
 
 from swarm_squad import config, store
 from swarm_squad.scripts.sentinel import dataset, replay
 
 
-class RuleLLM:
-    """Flags every UAV whose residual line reads above 3 m."""
-
-    def chat(self, system, user, seed):
-        flags = [
-            int(line.split(":")[0].split()[1])
-            for line in user.splitlines()
-            if line.startswith("UAV")
-            and float(line.split("residual mean ")[1].split()[0]) > 3
-        ]
-        return {
-            "message": f"Watching UAV {flags}",
-            "flags": flags,
-            "confidence": 0.7,
-            "action": "hold",
-        }
-
-    def embed(self, texts):
-        return np.zeros((len(texts), 2))
-
-
 @pytest.fixture
-def played(sentinel_dir, tmp_path, monkeypatch):
+def played(sentinel_dir, rule_llm, tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DB_PATH", tmp_path / "store.db")
     dataset.generate("demo", 1, seed=3, spoof_prob=1, jam_prob=1, spoof_rate=(0.4, 0.5))
-    dataset.supervise_all("demo", RuleLLM(), progress=lambda _: None)
+    dataset.supervise_all("demo", rule_llm, progress=lambda _: None)
     replay.play("demo", 0, speed=200)
     deadline = time.time() + 10
     while not replay.status()["done"] and time.time() < deadline:

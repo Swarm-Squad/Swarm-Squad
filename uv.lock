@@ -1815,6 +1815,7 @@ wheels = [
 name = "swarm-squad"
 version = "0.1.8"
 source = { editable = "." }
+default-groups = ["analysis", "dev"]
 dependencies = [
     { name = "dash" },
     { name = "dash-bootstrap-components" },

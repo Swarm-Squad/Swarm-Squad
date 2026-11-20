@@ -51,11 +51,13 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-p no:dash"
+markers = ["slow: runs the full analysis pipeline on a tiny dataset (about a minute)"]
 
 # Floors for transitive packages flagged by Dependabot. These only apply when
 # the package is actually resolved; they keep a later `uv lock` from moving
 # back onto a vulnerable release.
 [tool.uv]
+default-groups = ["dev", "analysis"]
 constraint-dependencies = [
     "anyio>=4.14.2",
     "certifi>=2026.10.18",
