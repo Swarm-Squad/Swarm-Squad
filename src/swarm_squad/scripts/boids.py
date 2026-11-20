@@ -10,17 +10,11 @@ except ImportError:
         matplotlib.use("TkAgg")  # Try TkAgg second
     except ImportError:
         matplotlib.use("Agg")  # Fall back to Agg if others fail
-import random
-
 import matplotlib.pyplot as plt
-
-# Write the data to the SQLite database and websocket
-import pandas as pd
 from matplotlib.animation import FuncAnimation
 from matplotlib.widgets import Button, Slider
 
-from swarm_squad.utils.db_writer import telemetry_tbl_writer
-from swarm_squad.utils.websocket_writer import ws_writer
+from swarm_squad import store
 
 
 class Boid:
@@ -99,43 +93,25 @@ class Flock:
         # Only update data at controlled intervals to prevent flickering
         current_time = time.time()
         if current_time - self.last_data_update >= self.update_interval:
-            # Create database entries with converted coordinates
-            data = {
-                "Agent Name": range(1, len(self.boids) + 1),
-                "Location": [
-                    f"{pos[1]}, {pos[0]}, {pos[2]}"
-                    for pos in [
-                        self.meters_to_latlon(boid.position) for boid in self.boids
-                    ]
-                ],
-                "Destination": [
-                    f"{pos[0]}, {pos[1] + random.uniform(0.0001, 0.001)}, 50"
-                    for pos in [
-                        self.meters_to_latlon(boid.position) for boid in self.boids
-                    ]
-                ],
-                "Altitude": [
-                    self.meters_to_latlon(boid.position)[2] for boid in self.boids
-                ],
-                "Pitch": [45 for _ in self.boids],
-                "Yaw": [0 for _ in self.boids],
-                "Roll": [0 for _ in self.boids],
-                "Airspeed/Velocity": [
-                    np.linalg.norm(boid.velocity) for boid in self.boids
-                ],
-                "Acceleration": [0 for _ in self.boids],
-                "Angular Velocity": [0 for _ in self.boids],
-            }
-
+            geo = np.array(
+                [self.meters_to_latlon(boid.position) for boid in self.boids]
+            )
+            vel = np.array([boid.velocity for boid in self.boids])
             try:
-                # Update telemetry table in database
-                telemetry_df = pd.DataFrame(data)
-                telemetry_tbl_writer(telemetry_df)
-
-                # Send data over websocket
-                ws_writer(data)
-
-                # Update last update time
+                # Publish the current frame to the map
+                store.write(
+                    "telemetry",
+                    {
+                        "vehicle": range(1, len(self.boids) + 1),
+                        "lon": geo[:, 1],
+                        "lat": geo[:, 0],
+                        "alt": geo[:, 2],
+                        "pitch": 0.0,
+                        "yaw": np.degrees(np.arctan2(vel[:, 0], vel[:, 1])) % 360,
+                        "roll": 0.0,
+                        "speed": np.linalg.norm(vel, axis=1),
+                    },
+                )
                 self.last_data_update = current_time
             except Exception as e:
                 print(f"Error updating data: {e}")

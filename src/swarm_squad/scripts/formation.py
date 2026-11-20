@@ -11,11 +11,9 @@ except ImportError:
 import time
 
 import matplotlib.pyplot as plt
-import pandas as pd
 from matplotlib.widgets import Button
 
-from swarm_squad.utils.db_writer import telemetry_tbl_writer
-from swarm_squad.utils.websocket_writer import ws_writer
+from swarm_squad import store
 
 
 class CoordinateConverter:
@@ -717,37 +715,21 @@ for iter in range(max_iter):
         converter,
     )
 
-    # Create DataFrame for current iteration
-    data = {
-        "Agent Name": range(1, swarm_size + 1),
-        "Location": [
-            f"{lon}, {lat}, 50"  # Swapped order: lon, lat, alt
-            for lat, lon in [
-                converter.sim_to_geo(pos[0], pos[1]) for pos in swarm_position
-            ]
-        ],
-        "Destination": [
-            f"{lon}, {lat}, 50"  # Swapped order: lon, lat, alt
-            for lat, lon in [
-                converter.sim_to_geo(swarm_destination[0], swarm_destination[1])
-            ]
-            * swarm_size
-        ],
-        "Altitude": [50 for _ in range(swarm_size)],
-        "Pitch": [45 for _ in range(swarm_size)],
-        "Yaw": [0 for _ in range(swarm_size)],
-        "Roll": [0 for _ in range(swarm_size)],
-        "Airspeed/Velocity": [
-            np.linalg.norm(swarm_control_ui[i]) for i in range(swarm_size)
-        ],
-        "Acceleration": [0 for _ in range(swarm_size)],
-        "Angular Velocity": [0 for _ in range(swarm_size)],
-    }
-
-    # Create DataFrame and write to database
-    telemetry_df = pd.DataFrame(data)
-    telemetry_tbl_writer(telemetry_df)
-    ws_writer(data)
+    # Publish the current frame to the map
+    geo = [converter.sim_to_geo(pos[0], pos[1]) for pos in swarm_position]
+    store.write(
+        "telemetry",
+        {
+            "vehicle": range(1, swarm_size + 1),
+            "lon": [lon for _, lon in geo],
+            "lat": [lat for lat, _ in geo],
+            "alt": 50.0,
+            "pitch": 0.0,
+            "yaw": 0.0,
+            "roll": 0.0,
+            "speed": np.linalg.norm(swarm_control_ui, axis=1),
+        },
+    )
 
     # Check if figure is closed
     if not plt.fignum_exists(fig.number):

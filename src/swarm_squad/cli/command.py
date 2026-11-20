@@ -8,7 +8,7 @@ import os
 import sys
 from importlib import import_module
 
-from swarm_squad.utils.db_init import initialize_database
+from swarm_squad import store
 from swarm_squad.utils.logger import get_logger, set_log_level
 
 # Create module logger - Note: Level is inherited from root initially
@@ -124,9 +124,7 @@ def execute_command(args):
             f"Process ID {os.getpid()}: Set log level to {logging.getLevelName(log_level)}"
         )
 
-    # --- Initialize Database (will self-guard) ---
-    initialize_database()
-    # ---------------------------------------------
+    store.init()
 
     # --- Execute Non-Web Commands ---
     if command in ["list", "run"]:
@@ -164,18 +162,20 @@ def execute_command(args):
             # Only show the startup message in the reloader process (which actually serves requests)
             logger.info("Starting Swarm Squad web interface...")
 
-        from swarm_squad.core import create_app
+        from swarm_squad.core import DASH_PORT, create_app, port_free
+        from swarm_squad.utils.websocket_server import PORT as WS_PORT
 
-        # create_app handles internal check for signal/atexit registration
+        if not is_reloader:
+            busy = [p for p in (DASH_PORT, WS_PORT) if not port_free(p)]
+            if busy:
+                logger.error(
+                    f"Port(s) {', '.join(map(str, busy))} already in use. "
+                    "Stop the other Swarm Squad (or whatever holds them) and retry."
+                )
+                return 1
+
         app, ws_manager = create_app()
-
-        # ws_manager.start_websocket() handles internal check
-        if ws_manager:
-            ws_manager.start_websocket()
-        else:
-            # This shouldn't happen if create_app succeeds
-            logger.error("WebSocket Manager not available after create_app")
-            return 1
+        ws_manager.start_websocket()  # no-op in the reloader child
 
         # Set debug mode for app.run based on the --debug flag (or default if no command)
         # Default behavior (no command) also enables app debugging

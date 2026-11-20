@@ -1,20 +1,12 @@
-import sqlite3
-
 import dash_mantine_components as dmc
-import pandas as pd
 from dash import dash_table
 
-from swarm_squad.utils.db_init import get_db_path
 
-# Get the database path
-DB_PATH = get_db_path()
-
-
-def create_data_table(df, id_prefix):
+def create_data_table(df, id_prefix, empty="No columns selected"):
     """Create a styled DataTable component"""
     if df is None or df.empty or len(df.columns) == 0:
         return dmc.Alert(
-            "No columns selected",
+            empty,
             title="Empty Dataset",
             color="dark",
             variant="filled",
@@ -24,7 +16,7 @@ def create_data_table(df, id_prefix):
     return dash_table.DataTable(
         id=f"{id_prefix}-table",
         columns=[{"name": i, "id": i, "selectable": True} for i in df.columns],
-        data=df.to_dict("records"),
+        data=df.round(4).to_dict("records"),
         style_table={
             "overflowX": "auto",
             "overflowY": "auto",
@@ -61,75 +53,3 @@ def create_data_table(df, id_prefix):
         sort_mode="multi",
         page_action="none",  # Disable pagination
     )
-
-
-def fetch_agent_data():
-    """Fetch agent data from database"""
-    try:
-        conn = sqlite3.connect(DB_PATH)
-        query = "SELECT * FROM agent"
-        df = pd.read_sql_query(query, conn)
-        conn.close()
-
-        if df.empty:
-            print("Agent table is empty.")
-            return pd.DataFrame()  # Return an empty DataFrame
-
-        return df
-    except Exception as e:
-        print(f"Error fetching agent data: {e}")
-        return None
-
-
-def fetch_mission_data():
-    """Fetch mission data from database"""
-    try:
-        conn = sqlite3.connect(DB_PATH)
-        query = "SELECT * FROM mission"
-        df = pd.read_sql_query(query, conn)
-        conn.close()
-
-        if df.empty:
-            print("Mission table is empty.")
-            return pd.DataFrame()  # Return an empty DataFrame
-
-        return df
-    except Exception as e:
-        print(f"Error fetching mission data: {e}")
-        return None
-
-
-def fetch_telemetry_data():
-    """Fetch telemetry data from database"""
-    try:
-        conn = sqlite3.connect(DB_PATH)
-        query = "SELECT * FROM telemetry"
-        df = pd.read_sql_query(query, conn)
-        conn.close()
-
-        if df.empty:
-            print("Telemetry table is empty.")
-            return pd.DataFrame()  # Return an empty DataFrame
-
-        return df
-    except Exception as e:
-        print(f"Error fetching telemetry data: {e}")
-        return None
-
-
-def fetch_system_data():
-    """Fetch system data from database"""
-    try:
-        conn = sqlite3.connect(DB_PATH)
-        query = "SELECT * FROM system"
-        df = pd.read_sql_query(query, conn)
-        conn.close()
-
-        if df.empty:
-            print("System table is empty.")
-            return pd.DataFrame()  # Return an empty DataFrame
-
-        return df
-    except Exception as e:
-        print(f"Error fetching system data: {e}")
-        return None
