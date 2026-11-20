@@ -72,6 +72,9 @@ def get_main_parser():
     run_parser = subparsers.add_parser("run", help="Run a specific simulation script")
     run_parser.add_argument("script", help="Name of the simulation script to run")
     run_parser.add_argument(
+        "args", nargs=argparse.REMAINDER, help="Arguments passed to the simulation"
+    )
+    run_parser.add_argument(
         "--verbose",
         "-v",
         action="store_true",
@@ -134,12 +137,7 @@ def execute_command(args):
                 logger.debug(f"Importing module: {module_name}")
             module = import_module(module_name)
             if command == "run":
-                if hasattr(args, "script") and args.script:
-                    return module.main(script_name=args.script)
-                else:
-                    logger.error("Run command called without a script name argument.")
-                    # Let run.main handle the error message
-                    return module.main()
+                return module.main(script_name=args.script, script_args=args.args)
             else:  # list
                 return module.main()
         except ImportError:

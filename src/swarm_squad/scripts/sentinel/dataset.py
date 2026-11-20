@@ -8,6 +8,7 @@ Layout: SENTINEL_DIR/data/<name>/
     windows.parquet           cached feature table, rebuilt when any shard is newer
 """
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 import numpy as np
@@ -16,6 +17,7 @@ import pandas as pd
 from swarm_squad import config
 from swarm_squad.scripts.sentinel.features import windows
 from swarm_squad.scripts.sentinel.sim import EpisodeConfig, simulate
+from swarm_squad.scripts.sentinel.supervisor import supervise
 
 
 def root(name) -> Path:
@@ -44,6 +46,25 @@ def generate(name, n, seed=0, **cfg):
         _write(ticks, _shard(r, "ticks", eid))
         metas.append({"episode": eid, **meta})
     _write(pd.DataFrame(metas), r / "episodes.parquet")
+
+
+def supervise_all(name, llm, workers=4, limit=None, progress=print):
+    """Supervise every episode without messages yet (the first `limit` if given)."""
+    r = root(name)
+    episodes = pd.read_parquet(r / "episodes.parquet")["episode"].tolist()[:limit]
+    todo = [e for e in episodes if not _shard(r, "messages", e).exists()]
+
+    def one(eid):
+        ticks = pd.read_parquet(_shard(r, "ticks", eid))
+        _write(supervise(windows(ticks), llm), _shard(r, "messages", eid))
+        return eid
+
+    progress(f"{name}: {len(episodes) - len(todo)} done, {len(todo)} to supervise")
+    with ThreadPoolExecutor(workers) as pool:
+        for i, future in enumerate(
+            as_completed([pool.submit(one, e) for e in todo]), 1
+        ):
+            progress(f"{name}: episode {future.result()} supervised ({i}/{len(todo)})")
 
 
 def episode(name, eid):

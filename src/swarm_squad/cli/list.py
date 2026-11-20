@@ -2,7 +2,6 @@
 List available simulation scripts in Swarm Squad.
 """
 
-import os
 import sys
 from pathlib import Path
 
@@ -17,22 +16,19 @@ def get_simulation_scripts():
     Get a list of available simulation scripts from the scripts directory.
 
     Returns:
-        list: List of script names without the .py extension
+        list: Script modules (without .py) and scenario packages
     """
-    # Get the path to the scripts directory
     scripts_dir = Path(__file__).resolve().parent.parent / "scripts"
-
-    # Find all Python files in the scripts directory
-    scripts = []
-    try:
-        for file in os.listdir(scripts_dir):
-            if file.endswith(".py") and not file.startswith("__"):
-                scripts.append(file[:-3])  # Remove .py extension
-    except FileNotFoundError:
+    if not scripts_dir.is_dir():
         logger.error(f"Scripts directory not found: {scripts_dir}")
-        return []  # Return empty list if directory doesn't exist
+        return []
 
-    return sorted(scripts)
+    return sorted(
+        p.stem
+        for p in scripts_dir.iterdir()
+        if not p.name.startswith("__")
+        and (p.suffix == ".py" or (p / "__init__.py").exists())
+    )
 
 
 def main():
