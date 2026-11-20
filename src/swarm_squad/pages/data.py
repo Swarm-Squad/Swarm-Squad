@@ -43,7 +43,7 @@ def table_card(table, title, icon, color):
                 style={"width": "100%", "zIndex": 1200},
                 className="column-select",
                 data=[],
-                value=None,
+                value=[],
             ),
             html.Div(id=f"{table}-table-container", className="table-container"),
         ],
@@ -88,12 +88,9 @@ def update_tables(_, *selected):
     for (table, *_), cols in zip(TABLES, selected):
         df = store.read(table)
         options.append(list(df.columns))
-        if cols is not None:  # None = untouched, show everything
+        if cols:  # nothing selected shows every column
             df = df[[c for c in cols if c in df.columns]]
-        empty = (
-            "No columns selected"
-            if cols == []
-            else "Waiting for a simulation to publish data"
+        tables.append(
+            create_data_table(df, table, "Waiting for a simulation to publish data")
         )
-        tables.append(create_data_table(df, table, empty))
     return tables + options

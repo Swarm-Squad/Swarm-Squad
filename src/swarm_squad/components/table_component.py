@@ -2,7 +2,7 @@ import dash_mantine_components as dmc
 from dash import dash_table
 
 
-def create_data_table(df, id_prefix, empty="No columns selected"):
+def create_data_table(df, id_prefix, empty="No data"):
     """Create a styled DataTable component"""
     if df is None or df.empty or len(df.columns) == 0:
         return dmc.Alert(

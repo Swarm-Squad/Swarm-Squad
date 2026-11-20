@@ -20,6 +20,23 @@ NUMERIC = [
     "pdr", "n_nbrs", "latency", "rssi_mean", "rssi_var", "effort",
 ]  # fmt: skip
 LANGUAGE = ["flag_any", "n_agree", "conf", "n_mentions"]
+LABELS = {
+    "res_mean": "GNSS/range residual, mean (m)",
+    "res_max": "GNSS/range residual, max (m)",
+    "form_err": "Formation error (m)",
+    "vel_innov": "Velocity mismatch (m/s)",
+    "gnss_jitter": "GNSS jitter (m)",
+    "pdr": "Packet delivery ratio",
+    "n_nbrs": "Neighbours heard",
+    "latency": "Latency (ms)",
+    "rssi_mean": "RSSI mean (dBm)",
+    "rssi_var": "RSSI variance (dB²)",
+    "effort": "Control effort (m/s²)",
+    "flag_any": "Flagged by any agent",
+    "n_agree": "Agents agreeing",
+    "conf": "Agent confidence",
+    "n_mentions": "Messages mentioning the UAV",
+}
 EMB = "emb_"
 # A vehicle that heard nobody: timeout latency, noise-floor RSSI, no residual evidence
 NO_LINK = {

@@ -56,10 +56,8 @@ def create_app():
     )
 
     app.layout = dmc.MantineProvider(
-        theme={
-            "colorScheme": "dark",
-            "primaryColor": "blue",
-        },
+        forceColorScheme="dark",
+        theme={"primaryColor": "blue"},
         children=html.Div(
             [
                 navbar(),

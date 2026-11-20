@@ -8,9 +8,9 @@ all_icons = [
     "mdi:home-outline",  # Home
     "mdi:map-search-outline",  # Map
     "mdi:database-outline",  # Data
-    "mdi:message-processing-outline",  # Chat
     "mdi:chart-line",  # Plot
-    "mdi:information-outline",  # Log
+    "mdi:message-processing-outline",  # Chat
+    "mdi:text-box-outline",  # Log
 ]
 
 

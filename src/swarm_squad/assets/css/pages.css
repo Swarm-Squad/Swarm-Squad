@@ -1,0 +1,32 @@
+/* Shared layout for the chat, log and plot pages */
+.panel-page {
+  min-height: 100vh;
+  position: relative;
+  overflow: hidden;
+  padding: 70px 0 70px;
+}
+
+.panel-container {
+  position: relative;
+  z-index: 1;
+}
+
+.glass-card {
+  background-color: rgba(30, 30, 30, 0.7) !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+}
+
+.empty-hint {
+  background-color: rgba(30, 30, 30, 0.9) !important;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.empty-hint code {
+  color: #e5c07b;
+}
+
+.result-figure {
+  width: 100%;
+  border-radius: 6px;
+  background: white;
+}
