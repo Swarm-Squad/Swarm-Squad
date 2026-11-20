@@ -41,6 +41,7 @@ def play(name, eid, speed=1.0):
 def pause():
     if _player:
         _player.running.clear()
+        store.write("mission", [_player.ep.mission(_player.t, False, _player.speed)])
 
 
 def status():
