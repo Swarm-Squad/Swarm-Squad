@@ -1,0 +1,334 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,booktabs,graphicx,caption,xcolor}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{../results/figures/}}
+\newcommand{\pending}[1]{\textcolor{gray}{\emph{Pending: #1}}}
+% \resultstable{file}{what it needs}: a generated table, or a note while it does not exist yet
+\newcommand{\resultstable}[2]{%
+  \IfFileExists{../results/tables/#1.tex}%
+    {\resizebox{\linewidth}{!}{\input{../results/tables/#1.tex}}}%
+    {\pending{#2}}}
+\newcommand{\resultsfigure}[3][\linewidth]{%
+  \IfFileExists{../results/figures/#2.png}%
+    {\includegraphics[width=#1]{#2}}%
+    {\pending{#3}}}
+\newcommand{\todo}[1]{\textcolor{red}{[#1]}}
+
+\title{Classifying Compromised Vehicles in an\\LLM-Supervised UAV Swarm Simulation}
+\author{Sang Xing \and Hunter Oppedal\\[2pt]
+  \small MA 506 Probability and Statistical Inference, Fall 2026, Embry-Riddle Aeronautical University}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\todo{Write last: one sentence each on the problem, the data, the models, the main result for the
+numeric features, and the answer to whether the language channel adds information.}
+\end{abstract}
+
+\section{Introduction}
+
+A UAV swarm that flies in formation shares numerical state between vehicles: each vehicle broadcasts
+its GNSS position and velocity, and its neighbors feed those values into their own control law. A
+vehicle whose GNSS is spoofed therefore does more than lose its own position. Its neighbors use its
+reported position in the consensus update, so an unnoticed spoofed vehicle can pull the formation off
+course. Jamming is the other common threat: packets are lost, latency rises and GNSS noise grows.
+
+In our setting the swarm is also supervised by a small group of LLM agents that read a text summary of
+the telemetry, talk to each other, and flag vehicles they consider untrustworthy. This raises the
+question we study: \emph{does the language channel tell us anything about which vehicles are
+compromised beyond what the numerical telemetry already contains?} The agents only see a summary of the
+same telemetry, so the language features may add very little. On the other hand, the agents compare
+notes across clusters and carry context from earlier windows, which per-window numerical features do
+not capture.
+
+We treat this as a classification problem. One observation is one vehicle during one 2\,s window, and
+the response is the vehicle's status in that window: nominal, jammed, or spoofed. We first fit the
+binary version (compromised versus nominal) and then the three-class version.
+
+\section{Data}
+
+We generate our own data with the \texttt{sentinel} scenario of the Swarm Squad simulator. Because we
+inject the faults ourselves, the true status of every vehicle is known at every time step.
+
+\subsection{Simulator}
+
+Ten quadrotors are modeled as double-integrator point masses in 3D, $\ddot{p}_i = u_i + w_i$, where
+$w_i$ is a wind gust modeled as an Ornstein-Uhlenbeck process (time constant 2\,s, standard deviation
+drawn per episode from $U(0.05, 0.4)$\,m/s$^2$). The swarm flies a 60\,s mission at 10\,Hz along an
+elliptical loop over the Embry-Riddle Daytona Beach campus (semi-axes 220\,m and 150\,m, about
+6\,m/s, 50\,m altitude), holding a grid formation with 15\,m spacing. Each vehicle runs a consensus
+formation controller on \emph{reported} positions,
+\begin{equation}
+  u_i = k_p\,(r(t) + o_i - \hat{p}_i) + k_d\,(\dot r(t) - \hat{v}_i)
+        + \frac{k_c}{|N_i|}\sum_{j\in N_i}\big[(\hat{p}_j - \hat{p}_i) - (o_j - o_i)\big],
+\end{equation}
+saturated at 4\,m/s$^2$, where $r(t)$ is the mission reference, $o_i$ the vehicle's slot, $N_i$ the
+neighbors heard in the last second, and $\hat{p}_j$ the last position received from neighbor $j$,
+dead-reckoned with its last reported velocity. We use $k_p=0.4$, $k_d=1.2$, $k_c=0.3$.
+
+The reported GNSS position is $\hat{p}_i = p_i + e_i + d_i(t)$, where $e_i$ is a first-order
+autoregressive error with a 5\,s time constant and standard deviation drawn per episode from
+$U(0.3, 1.0)$\,m (1.5 times larger vertically), and $d_i(t)$ is the spoofing drift described below.
+Vehicles broadcast every 0.1\,s. A packet from $j$ reaches $i$ within 40\,m with probability
+$\exp(-\beta (r_{ij}/r_0)^{\nu})(1-J_i)(1-J_j/2)$, the path-loss model of the existing
+\texttt{formation} scenario with $\beta = 2\times10^{-4}$, $r_0 = 5$\,m and $\nu = 3$, where $J$ is the
+local jamming intensity. Vehicles also measure the range to their neighbors directly, as with UWB
+ranging, with 0.1\,m noise. These ranges do not depend on GNSS.
+
+\subsection{Faults and labels}
+
+Each episode independently draws a spoofing attack and a jamming zone, each with probability 0.5, so
+about a quarter of the episodes have no fault.
+\begin{itemize}
+  \item \textbf{Spoofing.} One or two vehicles receive a GNSS position that drifts away from the truth
+    at a constant rate drawn from $U(0.05, 0.5)$\,m/s in a random horizontal direction, starting at a
+    time drawn from $U(10, 40)$\,s. The Doppler velocity is not spoofed. A slow drift is much harder to
+    catch than a jump.
+  \item \textbf{Jamming.} A cylindrical zone of radius $U(30, 70)$\,m is placed on the mission path and
+    switches on at a time drawn from $U(0, 30)$\,s with intensity $U(0.5, 0.95)$. Inside the zone,
+    packets are dropped, latency and RSSI variance rise, and GNSS gets an extra white jitter.
+\end{itemize}
+A vehicle is labeled spoofed from the onset of its drift, and jammed while it is inside an active zone;
+a vehicle that is both is labeled spoofed. The window label is the majority status over the window's
+20 time steps, with ties going to the more severe status.
+
+\subsection{LLM supervisors}
+
+Three LLM agents (\texttt{llama3.2:3b-instruct}, served by Ollama) each watch one cluster of three or
+four vehicles. Every 2\,s an agent receives a text summary of its cluster's window features and the
+three agents' messages from the previous window, and replies in a fixed JSON format: a short message to
+the other agents, the list of vehicles it flags, a confidence between 0 and 1, and an action (hold,
+re-route, or distrust). The supervision is open-loop: the agents' decisions are recorded but never fed
+back into the flight. This keeps the numerical features independent of what the agents decide, which the
+nested-model comparison in Section~\ref{sec:methods} relies on.
+
+\subsection{Datasets}
+
+The training set has 300 episodes of 10 vehicles and 30 windows, or 90{,}000 labeled rows. A second,
+generalization set has 50 episodes with a 16-vehicle swarm and a stronger spoofing drift,
+$U(0.5, 1.0)$\,m/s, than anything seen in training. Table~\ref{tab:data} gives the class counts. Most
+windows are nominal, so the classes are imbalanced.
+
+\begin{table}[h]
+  \centering
+  \caption{Episodes, windows and window labels per dataset.}
+  \label{tab:data}
+  \resultstable{dataset}{run \texttt{experiments/sentinel/run.py}}
+\end{table}
+
+\section{Features}
+
+All features are computed per vehicle and per window from quantities the swarm itself observes; the
+ground-truth columns of the simulator are used only for labels. Table~\ref{tab:features} lists them.
+
+\begin{table}[h]
+  \centering
+  \caption{Window features. $\hat p$ and $\hat v$ are reported GNSS position and velocity; $r_{ij}$ is the
+    UWB range.}
+  \label{tab:features}
+  \small
+  \begin{tabular}{@{}lp{0.72\linewidth}@{}}
+    \toprule
+    Feature & Definition (2\,s window, 20 time steps) \\
+    \midrule
+    \multicolumn{2}{@{}l}{\emph{Numerical (control layer)}} \\
+    Residual mean / max & Mean and max over the window of $\big|\,\|\hat p_i - \hat p_j\| - r_{ij}\big|$,
+      over neighbors $j$ heard in that step \\
+    Formation error & Mean distance between $\hat p_i$ and the assigned slot $r(t) + o_i$ \\
+    Velocity mismatch & $\|\overline{\hat v_i} - (\hat p_i^{\,\text{end}} - \hat p_i^{\,\text{start}})/T\|$ \\
+    GNSS jitter & RMS of the second difference of $\hat p_i$ \\
+    Packet delivery ratio & Packets received over packets expected from neighbors within 40\,m \\
+    Neighbors heard & Mean number of neighbors heard per step \\
+    Latency & Mean packet latency (ms) \\
+    RSSI mean / variance & Mean and variance of received signal strength (dBm) \\
+    Control effort & Mean $\|u_i\|$ \\
+    \midrule
+    \multicolumn{2}{@{}l}{\emph{Language (LLM layer)}} \\
+    Flagged, agents agreeing & Whether any agent flagged the vehicle, and how many of the three did \\
+    Confidence & Highest confidence among the agents that flagged it \\
+    Mentions & Number of messages that name the vehicle \\
+    Message embedding & Mean \texttt{nomic-embed-text} embedding (768 dimensions) of the messages naming the
+      vehicle, reduced to 10 to 20 principal components inside each model \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Methods}
+\label{sec:methods}
+
+\paragraph{Models.} We fit (1) logistic regression on the numerical features as a baseline;
+(2) ridge, lasso and elastic-net logistic regression; (3) $k$-nearest neighbors on standardized
+features; (4) a random forest; (5) a support vector machine with an RBF kernel, fit on a stratified
+subsample of 15{,}000 training windows; and (6) a small feed-forward network with two hidden layers of
+64 and 32 units. Linear models, the forest and the SVM use balanced class weights. For the three-class
+problem we use multinomial logistic regression and the multiclass versions of the other models.
+We also score the LLM agents' own flags as a classifier: a window is called compromised when at least
+one, two, or all three agents flag the vehicle.
+
+\paragraph{Validation.} Windows from the same episode are strongly correlated, so a random $K$-fold
+split would leak information. We hold out 20\% of the episodes as a test set and tune hyperparameters
+(regularization strength, $k$, tree depth, $C$ and $\gamma$, and the number of embedding components)
+with 5-fold cross-validation grouped by episode. Tuning maximizes average precision for the binary
+problem and macro-averaged $F_1$ for the three-class problem. The embedding PCA and all scaling are fit
+inside each fold.
+
+\paragraph{Does language add information?} We compare models on the numerical features alone and on the
+numerical plus language features, using the same episodes. The lasso path shows whether any language
+feature survives once the numerical features are in the model. We also fit the two feature sets as
+nested unpenalized logistic models on the training windows and compare them with a likelihood ratio
+test. The test assumes independent observations, which windows of one episode are not, so we read its
+$p$-value as optimistic.
+
+\paragraph{Evaluation.} Because the classes are imbalanced, we report precision, recall, $F_1$, and the
+areas under the ROC and precision-recall curves, plus confusion matrices for the three-class problem.
+Recall on spoofed vehicles matters most to us. Random-forest permutation importance on the test episodes
+shows which features drive the predictions, with the message embedding permuted as one block. Finally,
+models trained on the 10-vehicle episodes are scored on the 16-vehicle generalization set.
+
+\section{Results}
+
+\subsection{What the features look like}
+
+\begin{figure}[h]
+  \centering
+  \resultsfigure{feature_distributions}{run the analysis}
+  \caption{Window features by true status in the training data (outliers hidden).}
+  \label{fig:features}
+\end{figure}
+
+\todo{Two or three sentences on Figure~\ref{fig:features}: which features separate jammed and spoofed
+windows from nominal ones.}
+
+\subsection{Compromised versus nominal}
+
+\begin{table}[h]
+  \centering
+  \caption{Binary problem on the held-out test episodes.}
+  \label{tab:binary}
+  \resultstable{binary}{run the analysis}
+\end{table}
+
+\begin{figure}[h]
+  \centering
+  \resultsfigure{roc_pr_numeric}{run the analysis}
+  \caption{ROC and precision-recall curves, numerical features, test episodes.}
+  \label{fig:roc}
+\end{figure}
+
+\todo{Interpret Table~\ref{tab:binary} and Figure~\ref{fig:roc}: best model, recall at a usable
+precision, how far the baseline logistic regression is behind.}
+
+\subsection{Three classes}
+
+\begin{table}[h]
+  \centering
+  \caption{Three-class problem on the held-out test episodes.}
+  \label{tab:multiclass}
+  \resultstable{multiclass}{run the analysis}
+\end{table}
+
+\begin{figure}[h]
+  \centering
+  \IfFileExists{../results/figures/confusion_combined.png}%
+    {\includegraphics[width=\linewidth]{confusion_combined}}%
+    {\resultsfigure{confusion_numeric}{run the analysis}}
+  \caption{Row-normalized confusion matrices for the three-class problem, test episodes.}
+  \label{fig:confusion}
+\end{figure}
+
+\todo{Which confusions dominate (jammed versus spoofed?) and the spoofed recall of the best model.}
+
+\subsection{Does the language channel add information?}
+
+\begin{table}[h]
+  \centering
+  \caption{Likelihood ratio test of numerical versus numerical plus language features (training windows).}
+  \label{tab:lrt}
+  \resultstable{lrt}{requires the supervised episodes (\texttt{swarm-squad run sentinel supervise})}
+\end{table}
+
+\begin{table}[h]
+  \centering
+  \caption{The LLM agents' own flags scored as a classifier on the supervised test windows.}
+  \label{tab:vote}
+  \resultstable{llm_vote}{requires the supervised episodes}
+\end{table}
+
+\begin{figure}[h]
+  \centering
+  \resultsfigure[0.85\linewidth]{lasso_path}{run the analysis}
+  \caption{Lasso path for the binary problem. Language features are drawn in red.}
+  \label{fig:lasso}
+\end{figure}
+
+\begin{figure}[h]
+  \centering
+  \resultsfigure{roc_pr_combined}{requires the supervised episodes}
+  \caption{ROC and precision-recall curves on numerical plus language features; the star marks the
+    agents' majority vote.}
+  \label{fig:roc-combined}
+\end{figure}
+
+\todo{The answer to the research question: the LRT (Table~\ref{tab:lrt}), whether language features
+enter the lasso path early (Figure~\ref{fig:lasso}), the numeric versus combined rows of
+Table~\ref{tab:binary}, and how the trained models compare with the agents' own vote
+(Table~\ref{tab:vote}).}
+
+\subsection{Which features drive the predictions}
+
+\begin{figure}[h]
+  \centering
+  \resultsfigure[0.8\linewidth]{permutation_importance}{run the analysis}
+  \caption{Random-forest permutation importance (drop in precision-recall AUC), test episodes.}
+  \label{fig:importance}
+\end{figure}
+
+\subsection{Generalization to a larger swarm and stronger spoofing}
+
+\begin{table}[h]
+  \centering
+  \caption{Models trained on 10-vehicle episodes, scored on the 16-vehicle generalization set.}
+  \label{tab:generalization}
+  \resultstable{generalization}{requires the \texttt{gen16} dataset}
+\end{table}
+
+\section{Discussion}
+
+\todo{Outline for the authors:
+(1) the answer to the research question and how strong the evidence is;
+(2) what the agents catch that the numerical features miss, if anything, with an example window from
+the replay viewer;
+(3) why spoofing is harder than jamming here (slow drift, Doppler not spoofed, formation error stays
+small);
+(4) what the generalization set says about deploying a model trained on a smaller swarm.}
+
+\section{Limitations}
+
+The data are simulated: the dynamics are point masses, the radio model is a simple path-loss law, and the
+spoofer and jammer follow fixed parametric forms. The supervision is open-loop, so we do not measure how
+the agents' guidance would change the flight. Windows within an episode are correlated, which makes the
+likelihood ratio test optimistic; the grouped splits protect the predictive comparisons but not that
+test. Finally, the agents run on a 3B-parameter model, and a larger model may use the language channel
+differently.
+
+\appendix
+\section{Reproducing the results}
+
+All code is in the Swarm Squad repository. From the repository root:
+\begin{verbatim}
+uv sync
+swarm-squad run sentinel generate --episodes 300 --seed 0 --name train
+swarm-squad run sentinel generate --episodes 50 --seed 1 --vehicles 16 \
+    --spoof-rate 0.5 1.0 --name gen16
+swarm-squad run sentinel supervise --name train --workers 4
+swarm-squad run sentinel supervise --name gen16 --workers 4
+uv run python experiments/sentinel/run.py
+\end{verbatim}
+\texttt{swarm-squad run sentinel replay <episode>} plays any episode in the web app, with the agents'
+messages on the chat page and the fault timeline on the log page.
+
+\end{document}
