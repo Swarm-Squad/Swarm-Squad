@@ -2,8 +2,16 @@ features,model,precision,recall,f1,pr_auc,macro_f1,recall_spoofed
 numeric,logistic,0.897,0.891,0.894,0.94,0.781,0.668
 numeric,ridge,0.898,0.892,0.895,0.94,0.79,0.63
 numeric,lasso,0.898,0.891,0.895,0.94,0.789,0.627
-numeric,elastic_net,0.898,0.892,0.895,0.94,0.79,0.627
+numeric,elastic_net,0.898,0.892,0.895,0.94,0.79,0.626
 numeric,knn,0.981,0.858,0.915,0.929,0.85,0.429
 numeric,random_forest,0.969,0.878,0.921,0.945,0.869,0.496
 numeric,svm,0.948,0.882,0.914,0.94,0.835,0.627
 numeric,mlp,0.979,0.86,0.915,0.942,0.871,0.499
+combined,logistic,0.898,0.89,0.894,0.939,0.779,0.671
+combined,ridge,0.893,0.89,0.892,0.939,0.789,0.628
+combined,lasso,0.895,0.892,0.893,0.939,0.788,0.626
+combined,elastic_net,0.895,0.892,0.894,0.939,0.789,0.627
+combined,knn,0.986,0.651,0.785,0.864,0.727,0.178
+combined,random_forest,0.969,0.871,0.918,0.942,0.861,0.464
+combined,svm,0.96,0.831,0.891,0.927,0.803,0.47
+combined,mlp,0.981,0.846,0.908,0.934,0.84,0.417
