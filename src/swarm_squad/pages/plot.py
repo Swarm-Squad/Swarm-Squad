@@ -181,7 +181,7 @@ def trace_figure(win, feature, events):
     Input("plot-feature", "value"),
 )
 def live(_, feature):
-    win = store.read("window")
+    win = store.read("metric")
     if win.empty:
         empty = themed(
             go.Figure(), "Waiting for a sentinel replay (start one on the map page)"

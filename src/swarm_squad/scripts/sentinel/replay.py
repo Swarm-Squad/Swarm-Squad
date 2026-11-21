@@ -116,7 +116,7 @@ class _Episode:
 
         self.telemetry = self._telemetry(ticks)
         self.logs = {
-            "window": self._windows(win),
+            "metric": self._windows(win),
             "message": self._messages(),
             "event": self._events(ticks),
         }
@@ -131,7 +131,7 @@ class _Episode:
             if len(fresh):
                 store.write(table, fresh)
                 self.sent[table] += len(fresh)
-                if table == "window":
+                if table == "metric":
                     store.write(
                         "system",
                         _system(fresh[fresh["window"] == fresh["window"].max()]),

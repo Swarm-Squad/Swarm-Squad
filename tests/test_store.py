@@ -31,6 +31,17 @@ def test_log_tables_append_and_keep_missing_values():
     assert events["vehicle"].isna().tolist() == [True, False]
 
 
+def test_begin_clears_the_previous_run():
+    store.write("mission", {"scenario": ["sentinel"], "route": ["[[0, 0]]"]})
+    store.write("message", {"agent": ["A"], "message": ["UAV 3 looks spoofed"]})
+    store.write("metric", {"t": [1.0], "Jn": [0.9]})
+    store.begin("boids", boids=50)
+    assert store.read("mission").to_dict("records") == [
+        {"scenario": "boids", "boids": 50}
+    ]
+    assert store.read("message").empty and store.read("metric").empty
+
+
 def test_reset_and_reading_missing_tables():
     store.write("message", {"agent": ["A"], "message": ["all nominal"]})
     store.reset()

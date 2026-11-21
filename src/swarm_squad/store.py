@@ -14,7 +14,13 @@ import pandas as pd
 from swarm_squad import config
 
 SNAPSHOTS = ("agent", "mission", "telemetry", "system")
-LOGS = ("message", "event", "window")
+LOGS = ("message", "event", "metric")
+
+
+def begin(scenario, **info):
+    """Start a run: drop what the previous scenario published and record who owns the store."""
+    reset()
+    write("mission", [{"scenario": scenario, **info}])
 
 
 def init():
