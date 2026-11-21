@@ -40,6 +40,9 @@ CLASSES = ["nominal", "jammed", "spoofed"]
 PROBLEMS = {"binary": "compromised", "multiclass": "status3"}
 SCORING = {"binary": "average_precision", "multiclass": "f1_macro"}
 SVM_ROWS = 15_000  # RBF SVM is quadratic in rows; fit it on a stratified subsample
+# A feature "enters" the lasso path once its standardised coefficient exceeds this;
+# saga stops at a tolerance and leaves negligible non-zero coefficients behind
+LASSO_ENTRY = 0.05
 
 
 def main(argv=None):
@@ -314,11 +317,11 @@ def _lasso_path(data, test_eps, scalar, emb, out, quick):
     ax.axhline(0, color="k", lw=0.5)
     ax.legend(fontsize=7, ncol=2, loc="upper left")
     _figure(fig, out, "lasso_path")
-    active = path != 0
+    entered = np.abs(path) > LASSO_ENTRY
     order = pd.DataFrame(
         {
             "feature": names,
-            "enters_at_C": np.where(active.any(0), Cs[active.argmax(0)], np.nan),
+            "enters_at_C": np.where(entered.any(0), Cs[entered.argmax(0)], np.nan),
         }
     )
     _save(
