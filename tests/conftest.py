@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from swarm_squad import config
+from swarm_squad import config, store
 
 
 class RuleLLM:
@@ -34,3 +34,10 @@ def sentinel_dir(tmp_path, monkeypatch):
 @pytest.fixture
 def rule_llm():
     return RuleLLM()
+
+
+@pytest.fixture
+def store_db(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "store.db")
+    store.init()
+    return config.DB_PATH
