@@ -437,10 +437,15 @@ def _save(table, out, name, latex=True):
     table.to_csv(out / "tables" / f"{name}.csv", index=False)
     if latex:
         (out / "tables" / f"{name}.tex").write_text(
-            table.to_latex(index=False, float_format="%.3f", na_rep="--").replace(
+            table.to_latex(index=False, float_format=_number, na_rep="--").replace(
                 "_", r"\_"
             )
         )
+
+
+def _number(x):
+    """Three decimals, or significant figures for values (like p-values) below 0.001."""
+    return f"{x:.2g}" if 0 < abs(x) < 1e-3 else f"{x:.3f}"
 
 
 def _figure(fig, out, name):
