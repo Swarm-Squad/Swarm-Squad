@@ -75,7 +75,7 @@ def show(cfg, publish):
         if not state["running"]:
             return
         flock = state["flock"]
-        current = tuple[float, ...](s.val for s in weights)
+        current = tuple(s.val for s in weights)
         dominant = flock.step(*current)
         publish(flock, dominant, current)
         x, y, z = world(flock.positions).T
