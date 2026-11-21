@@ -36,5 +36,4 @@ def path_setting(name, default):
 MAPBOX_TOKEN = os.getenv("MAPBOX_ACCESS_TOKEN", "")
 OLLAMA_API_URL = os.getenv("OLLAMA_API_URL", "http://localhost:11434")
 DB_PATH = path_setting("DATABASE_PATH", HOME / "swarm_squad.db")
-SENTINEL_DIR = path_setting("SENTINEL_DIR", HOME / "sentinel")
 ORIGIN = (-81.049, 29.189)  # lon, lat of the map centre (Embry-Riddle, Daytona Beach)

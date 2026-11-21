@@ -30,7 +30,6 @@ from sklearn.metrics import (
 )
 from sklearn.model_selection import GridSearchCV, GroupKFold, GroupShuffleSplit
 
-from swarm_squad import config
 from swarm_squad.scripts.sentinel import dataset
 from swarm_squad.scripts.sentinel.features import LABELS, LANGUAGE, NUMERIC, emb_columns
 
@@ -51,7 +50,7 @@ def main(argv=None):
         "--quick", action="store_true", help="Few episodes, small grids"
     )
     args = parser.parse_args(argv)
-    out = config.SENTINEL_DIR / "results"
+    out = dataset.DIR / "results"
     for sub in ("figures", "tables"):
         (out / sub).mkdir(parents=True, exist_ok=True)
 

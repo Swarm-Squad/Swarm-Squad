@@ -19,14 +19,19 @@ from swarm_squad.scripts.sentinel.features import windows
 from swarm_squad.scripts.sentinel.sim import EpisodeConfig, simulate
 from swarm_squad.scripts.sentinel.supervisor import supervise
 
+DIR = config.path_setting(
+    "SENTINEL_DIR", config.HOME / "sentinel"
+)  # holds data/ and results/
+
 
 def root(name) -> Path:
-    return config.SENTINEL_DIR / "data" / name
+    return DIR / "data" / name
 
 
 def datasets() -> list[str]:
-    base = config.SENTINEL_DIR / "data"
-    return sorted(p.name for p in base.glob("*") if (p / "episodes.parquet").exists())
+    return sorted(
+        p.name for p in (DIR / "data").glob("*") if (p / "episodes.parquet").exists()
+    )
 
 
 def generate(name, n, seed=0, **cfg):

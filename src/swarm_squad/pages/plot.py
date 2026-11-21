@@ -6,8 +6,9 @@ import pandas as pd
 import plotly.graph_objects as go
 from dash import Input, Output, callback, dcc, html
 
-from swarm_squad import config, store
+from swarm_squad import store
 from swarm_squad.components.table_component import create_data_table
+from swarm_squad.scripts.sentinel import dataset
 from swarm_squad.scripts.sentinel.features import LABELS, NUMERIC
 
 dash.register_page(
@@ -107,7 +108,7 @@ def themed(fig, title):
 
 def status_figure(win):
     grid = win.assign(code=win["status"].map(CODES)).pivot_table(
-        index="vehicle", columns="t_end", values="code", aggfunc="max"
+        index="vehicle", columns="t", values="code", aggfunc="max"
     )
     fig = go.Figure(
         go.Heatmap(
@@ -130,7 +131,7 @@ def status_figure(win):
     if "flag_any" in win and win["flag_any"].notna().any():
         flagged = win[win["flag_any"] == 1]
         fig.add_scatter(
-            x=flagged["t_end"],
+            x=flagged["t"],
             y=[f"UAV {v}" for v in flagged["vehicle"]],
             mode="markers",
             marker=dict(
@@ -150,8 +151,8 @@ def trace_figure(win, feature, events):
     fig = go.Figure()
     for v, rows in win.groupby("vehicle"):
         fig.add_scatter(
-            x=rows["t_end"],
-            y=rows[feature],
+            x=rows["t"],
+            y=rows[LABELS[feature]],
             mode="lines+markers",
             name=f"UAV {v}",
             line=dict(width=1.5),
@@ -194,7 +195,7 @@ def live(_, feature):
 def results(tab):
     if tab != "results":
         return dash.no_update
-    folder = config.SENTINEL_DIR / "results"
+    folder = dataset.DIR / "results"
     figures = sorted((folder / "figures").glob("*.png"))
     if not figures:
         return dmc.Alert(HINT, color="dark", variant="filled", className="empty-hint")

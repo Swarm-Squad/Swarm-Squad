@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from swarm_squad import config, store
+from swarm_squad.scripts.sentinel import dataset
 
 
 class RuleLLM:
@@ -27,8 +28,8 @@ class RuleLLM:
 
 @pytest.fixture
 def sentinel_dir(tmp_path, monkeypatch):
-    monkeypatch.setattr(config, "SENTINEL_DIR", tmp_path / "sentinel")
-    return config.SENTINEL_DIR
+    monkeypatch.setattr(dataset, "DIR", tmp_path / "sentinel")
+    return dataset.DIR
 
 
 @pytest.fixture

@@ -25,7 +25,12 @@ def test_replay_publishes_the_whole_episode(played):
     telemetry = store.read("telemetry")
     assert telemetry["vehicle"].tolist() == list(range(1, 11))
     assert set(telemetry["status"]) <= {"nominal", "jammed", "spoofed"}
-    assert len(store.read("metric")) == 10 * 30
+    metric = store.read("metric")
+    assert len(metric) == 10 * 30
+    assert {"t", "vehicle", "status", "GNSS/range residual, mean (m)"} <= set(
+        metric.columns
+    )
+    assert not {"window", "episode", "res_mean"} & set(metric.columns)
     assert len(store.read("message")) == 3 * 30
     assert len(store.read("agent")) == 3 and len(store.read("system")) == 10
 

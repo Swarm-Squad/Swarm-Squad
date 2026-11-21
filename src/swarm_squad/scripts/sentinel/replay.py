@@ -10,15 +10,20 @@ import time
 import numpy as np
 import pandas as pd
 
-from swarm_squad import config, store
+from swarm_squad import geo, store
 from swarm_squad.scripts.sentinel import dataset
-from swarm_squad.scripts.sentinel.features import EMB, windows
+from swarm_squad.scripts.sentinel.features import EMB, LABELS, windows
 from swarm_squad.scripts.sentinel.sim import JAMMED, LOOP, STATUS, clusters
 from swarm_squad.scripts.sentinel.supervisor import NAMES
 
 FRAME_SECONDS = 0.1  # wall-clock period between published frames
 WIDTH = 2.0  # window length (s), as used by the supervisors
-G = 9.81
+INTERNAL = [
+    "window",
+    "t_end",
+    "episode",
+    "compromised",
+]  # window columns kept off the plot page
 
 _lock = threading.Lock()
 _player = None
@@ -60,13 +65,6 @@ def status():
     )
 
 
-def to_lonlat(x, y):
-    """Local ENU metres to (lon, lat) around the map origin."""
-    lon0, lat0 = config.ORIGIN
-    x, y = np.asarray(x, float), np.asarray(y, float)
-    return lon0 + x / (111_320 * np.cos(np.radians(lat0))), lat0 + y / 110_540
-
-
 class _Player(threading.Thread):
     def __init__(self, name, eid, speed):
         super().__init__(name="sentinel-replay", daemon=True)
@@ -77,7 +75,7 @@ class _Player(threading.Thread):
 
     def run(self):
         ep = self.ep
-        store.reset()
+        store.begin("sentinel", dataset=ep.name, episode=ep.eid)
         clock, shown, published = 0.0, -1, None
         while not self.stopped.is_set():
             playing = self.running.wait(timeout=0.2)
@@ -129,14 +127,17 @@ class _Episode:
                 self.sent[table] : rows["t"].searchsorted(t + 1e-6, side="right")
             ]
             if len(fresh):
-                store.write(table, fresh)
                 self.sent[table] += len(fresh)
                 if table == "metric":
                     store.write(
-                        "system",
-                        _system(fresh[fresh["window"] == fresh["window"].max()]),
+                        table, fresh.drop(columns=INTERNAL).rename(columns=LABELS)
                     )
-                elif table == "message":
+                    store.write(
+                        "system", _system(fresh[fresh["t"] == fresh["t"].max()])
+                    )
+                    continue
+                store.write(table, fresh)
+                if table == "message":
                     store.write(
                         "agent",
                         self._agents(fresh[fresh["window"] == fresh["window"].max()]),
@@ -147,7 +148,7 @@ class _Episode:
     def mission(self, t, playing, speed):
         m = self.meta
         jam_lon, jam_lat = (
-            to_lonlat(m["jam_x"], m["jam_y"]) if m["jam"] else (None, None)
+            geo.to_lonlat(m["jam_x"], m["jam_y"]) if m["jam"] else (None, None)
         )
         return {
             "scenario": "sentinel",
@@ -167,30 +168,21 @@ class _Episode:
         }
 
     def _telemetry(self, ticks):
-        n, steps = self.n, self.steps
-        lon, lat = to_lonlat(ticks["x"], ticks["y"])
-        gnss_lon, gnss_lat = to_lonlat(ticks["gx"], ticks["gy"])
         v = ticks[["vx", "vy", "vz"]].to_numpy(float)
-        acc = np.gradient(v.reshape(steps, n, 3), self.dt, axis=0).reshape(-1, 3)
-        heading = np.arctan2(v[:, 0], v[:, 1])  # clockwise from north
-        forward = acc[:, 0] * np.sin(heading) + acc[:, 1] * np.cos(heading)
-        lateral = acc[:, 0] * np.cos(heading) - acc[:, 1] * np.sin(heading)
-        return pd.DataFrame(
-            {
-                "vehicle": ticks["vehicle"],
-                "agent": [NAMES[c] for c in ticks["cluster"]],
-                "status": np.asarray(STATUS)[ticks["status"]],
-                "flagged": self._flagged(ticks),
-                "lon": lon.round(7),
-                "lat": lat.round(7),
-                "alt": ticks["z"].round(2),
-                "gnss_lon": gnss_lon.round(7),
-                "gnss_lat": gnss_lat.round(7),
-                "pitch": -np.degrees(np.arctan2(forward, G)).round(1),
-                "roll": np.degrees(np.arctan2(lateral, G)).round(1),
-                "yaw": (np.degrees(heading) % 360).round(1),
-                "speed": np.hypot(v[:, 0], v[:, 1]).round(2),
-            }
+        a = np.gradient(v.reshape(self.steps, self.n, 3), self.dt, axis=0).reshape(
+            -1, 3
+        )
+        gnss_lon, gnss_lat = geo.to_lonlat(ticks["gx"], ticks["gy"])
+        return geo.telemetry(
+            ticks[["x", "y", "z"]].to_numpy(float),
+            v,
+            a,
+            vehicle=ticks["vehicle"],
+            agent=[NAMES[c] for c in ticks["cluster"]],
+            status=np.asarray(STATUS)[ticks["status"]],
+            flagged=self._flagged(ticks),
+            gnss_lon=gnss_lon.round(7),
+            gnss_lat=gnss_lat.round(7),
         )
 
     def _flagged(self, ticks):
@@ -310,5 +302,5 @@ def _system(latest):
 def _route():
     a, b = LOOP
     theta = np.linspace(0, 2 * np.pi, 97)
-    lon, lat = to_lonlat(a * np.cos(theta), b * np.sin(theta))
+    lon, lat = geo.to_lonlat(a * np.cos(theta), b * np.sin(theta))
     return np.column_stack([lon, lat]).round(6).tolist()
