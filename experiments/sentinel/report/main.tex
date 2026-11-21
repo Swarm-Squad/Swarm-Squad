@@ -25,8 +25,19 @@
 \maketitle
 
 \begin{abstract}
-\todo{Write last: one sentence each on the problem, the data, the models, the main result for the
-numeric features, and the answer to whether the language channel adds information.}
+We ask whether the messages exchanged by LLM agents that supervise a UAV swarm help identify
+compromised vehicles beyond the swarm's own numerical telemetry. We simulate 300 episodes of a
+ten-vehicle formation in which vehicles are randomly GNSS-spoofed or fly through a jamming zone, while
+three agents running a 3B-parameter open-weight model read a text summary of the telemetry every 2\,s
+and flag vehicles they distrust. This gives 90{,}000 labeled vehicle windows with 11 numerical features,
+4 language features, and message embeddings. On held-out episodes, a random forest on the numerical
+features separates compromised from nominal windows with an $F_1$ of 0.92 and a precision-recall AUC of
+0.95. In the three-class problem jammed windows are recovered almost perfectly, while spoofed recall is
+only 0.43 to 0.67, because a slowly drifting spoof leaves few traces early on. Adding the language
+features does not improve any model on held-out episodes. A likelihood ratio test finds them
+significant ($p = 3\times10^{-12}$), but they raise McFadden's pseudo-$R^2$ only from 0.821 to 0.823,
+and the agents' own flags reach a precision of 0.17. In this setting the language channel adds no
+usable information to the numerical telemetry.
 \end{abstract}
 
 \section{Introduction}
@@ -200,8 +211,13 @@ models trained on the 10-vehicle episodes are scored on the 16-vehicle generaliz
   \label{fig:features}
 \end{figure}
 
-\todo{Two or three sentences on Figure~\ref{fig:features}: which features separate jammed and spoofed
-windows from nominal ones.}
+Jammed windows differ from nominal ones on almost every link feature (Figure~\ref{fig:features}): the
+median packet delivery ratio falls from 0.97 to 0.19, median latency rises from 12 to 51\,ms, RSSI
+variance from 0.6 to 50\,dB$^2$, and GNSS jitter from 0.4 to 7.1\,m. Spoofed windows look nominal on all
+of these. They differ mainly in the GNSS/range residual (median 2.70\,m against 0.78\,m), and only
+slightly in formation error (1.16 against 0.98\,m) and velocity mismatch (0.61 against 0.47\,m/s).
+Because the spoofing drift starts at zero, the residual of an early spoofed window falls in the nominal
+range, and we expect most classification errors there.
 
 \subsection{Compromised versus nominal}
 
@@ -219,8 +235,15 @@ windows from nominal ones.}
   \label{fig:roc}
 \end{figure}
 
-\todo{Interpret Table~\ref{tab:binary} and Figure~\ref{fig:roc}: best model, recall at a usable
-precision, how far the baseline logistic regression is behind.}
+All eight models separate compromised from nominal windows well on the held-out episodes. On the
+numerical features, precision-recall AUC is 0.929 to 0.945 and ROC AUC 0.958 to 0.967
+(Table~\ref{tab:binary}, Figure~\ref{fig:roc}). The random forest is best, with precision 0.969, recall
+0.878 and $F_1$ 0.921. The unpenalized logistic baseline is close behind ($F_1$ 0.894), and ridge, lasso
+and elastic net change its scores by less than 0.001, so regularization does not matter with 11 features
+and 72{,}000 training windows. The nonlinear models trade recall for precision: kNN and the network reach
+a precision near 0.98 with recall near 0.86, while the logistic models sit near 0.90 on both. Choosing
+among them is a choice of operating point on the curves in Figure~\ref{fig:roc} more than a choice of a
+better model.
 
 \subsection{Three classes}
 
@@ -240,7 +263,15 @@ precision, how far the baseline logistic regression is behind.}
   \label{fig:confusion}
 \end{figure}
 
-\todo{Which confusions dominate (jammed versus spoofed?) and the spoofed recall of the best model.}
+Jammed windows are almost never missed: their recall is 0.98 to 0.99 for every model
+(Table~\ref{tab:multiclass}). Spoofed windows are the hard class. Spoofed recall ranges from 0.43 (kNN)
+to 0.67 (logistic regression), and the models that recall more spoofed windows pay in precision: the
+logistic model's spoofed precision is 0.30, against about 0.91 for the random forest and the network,
+whose spoofed recall is about 0.50. Figure~\ref{fig:confusion}, drawn for the models fit on both feature
+sets, shows where the misses go: 28\% to 51\% of spoofed windows are predicted nominal (74\% for kNN),
+and only 5\% to 8\% are predicted jammed. The models rarely confuse the two attacks; they miss spoofing
+that has not yet built up. The best macro-averaged $F_1$ is 0.871 for the network and 0.869 for the
+random forest.
 
 \subsection{Does the language channel add information?}
 
@@ -273,10 +304,32 @@ precision, how far the baseline logistic regression is behind.}
   \label{fig:roc-combined}
 \end{figure}
 
-\todo{The answer to the research question: the LRT (Table~\ref{tab:lrt}), whether language features
-enter the lasso path early (Figure~\ref{fig:lasso}), the numeric versus combined rows of
-Table~\ref{tab:binary}, and how the trained models compare with the agents' own vote
-(Table~\ref{tab:vote}).}
+On held-out episodes the language features do not help. With both feature sets the four logistic
+models reach a precision-recall AUC of 0.939, against 0.940 on the numerical features alone, and the
+random forest reaches 0.942 against 0.945 (Table~\ref{tab:binary}). The distance-based models get worse:
+kNN drops from 0.929 to 0.864 and the SVM from 0.940 to 0.927, presumably because the embedding
+components add dimensions that carry no signal. Spoofed recall does not improve either: 0.671 against
+0.668 for logistic regression and 0.464 against 0.496 for the random forest
+(Table~\ref{tab:multiclass}).
+
+The likelihood ratio test does reject the numerical-only model ($\mathrm{LR} = 95.9$ on 19 degrees of
+freedom, $p = 3\times10^{-12}$, Table~\ref{tab:lrt}), but the language features raise McFadden's
+pseudo-$R^2$ only from 0.821 to 0.823. With 72{,}000 training windows a very small effect is easy to
+detect, and because windows within an episode are correlated the $p$-value is smaller than it should
+be. The lasso path tells the same story (Figure~\ref{fig:lasso}). The mean residual and the packet
+delivery ratio enter first, and eight of the eleven numerical features enter before any language
+feature. Counting a feature as entered once its standardized coefficient exceeds 0.05, the number of
+messages naming the vehicle enters at $C = 0.046$, the any-agent flag at $C = 0.10$ and the agreement
+count at $C = 0.15$; no embedding component ever does. At $C = 1$ the largest language coefficient is
+0.13, against about 3.5 for the mean residual.
+
+The agents' own flags are a weak classifier (Table~\ref{tab:vote}). Calling a window compromised when
+any agent flags the vehicle catches 72\% of compromised windows with a precision of 0.17, and requiring
+two of the three agents catches only 2.6\%. The way the agents flag explains this: they flag 60\% of
+nominal windows, 69\% of jammed and 74\% of spoofed ones; 94\% of their flags name vehicles in their own
+cluster; and at least two agents agree in only 2.8\% of windows. In Figure~\ref{fig:roc-combined} the
+majority vote (recall 0.03, precision 0.14) sits far below every trained model's precision-recall
+curve, which keeps a precision near 1.0 at that recall.
 
 \subsection{Which features drive the predictions}
 
@@ -287,6 +340,11 @@ Table~\ref{tab:binary}, and how the trained models compare with the agents' own 
   \label{fig:importance}
 \end{figure}
 
+The random forest relies on the residual. Permuting the mean residual lowers the test precision-recall
+AUC by 0.097, the packet delivery ratio by 0.022, GNSS jitter by 0.014 and latency by 0.010
+(Figure~\ref{fig:importance}). Permuting any language feature, or the message embedding as a block,
+changes it by less than 0.0002.
+
 \subsection{Generalization to a larger swarm and stronger spoofing}
 
 \begin{table}[h]
@@ -296,15 +354,46 @@ Table~\ref{tab:binary}, and how the trained models compare with the agents' own 
   \resultstable{generalization}{requires the \texttt{gen16} dataset}
 \end{table}
 
+Models trained on 10-vehicle episodes transfer to the 16-vehicle set without loss
+(Table~\ref{tab:generalization}). On the numerical features, precision-recall AUC is 0.979 to 0.984 and
+$F_1$ 0.935 to 0.968, and spoofed recall in the three-class problem rises to 0.78 to 0.90. This set is
+easier than the training test episodes, not harder: a drift of 0.5 to 1.0\,m/s pushes the residual out
+of the nominal range within a few seconds. It therefore tests the change in swarm and cluster size rather
+than subtler spoofing. The language features again add nothing, and they hurt kNN ($F_1$ 0.857 against
+0.968).
+
 \section{Discussion}
 
-\todo{Outline for the authors:
-(1) the answer to the research question and how strong the evidence is;
-(2) what the agents catch that the numerical features miss, if anything, with an example window from
-the replay viewer;
-(3) why spoofing is harder than jamming here (slow drift, Doppler not spoofed, formation error stays
-small);
-(4) what the generalization set says about deploying a model trained on a smaller swarm.}
+In this simulation the language channel tells us nothing useful about which vehicles are compromised
+beyond what the numerical telemetry already contains. Three pieces of evidence agree: held-out
+performance does not improve for any model, the nested-model test finds an effect that is significant
+only because the sample is large, and the lasso keeps the language features near zero until the penalty
+is almost gone. The evidence is strong for this setup, a 3B-parameter model that sees a text summary of
+the same window features, and it should not be read as a statement about larger models or richer
+inputs.
+
+The agents do sometimes reason the way we hoped. In episode 261, agent A flagged UAV 4 in the window
+ending at 38\,s with the message ``UAV 4 shows a steady residual mean with a velocity mismatch of
+0.71 m/s, suggesting GNSS spoofing'', when the vehicle's mean residual was only 0.62\,m and it had in
+fact been spoofed. Such cases are outnumbered by false alarms. Among windows whose mean residual is below
+2\,m, the agents flag 66\% of spoofed windows and 60\% of nominal ones, so their flags carry almost no
+information exactly where the numerical features struggle. The attack type they name is not
+informative either: 80\% of messages mention spoofing and 75\% mention jamming, so most mention both.
+The exchange across clusters rarely produces agreement, and the messages read as a paraphrase of the
+telemetry the agents were given, which is what the statistics say they are.
+
+Spoofing is harder than jamming for structural reasons. The drift starts at zero and grows at 0.05 to
+0.5\,m/s, so for the first seconds after onset the error it adds is smaller than the GNSS error
+(standard deviation 0.3 to 1.0\,m). The spoofer leaves the Doppler velocity alone, so the velocity
+mismatch it causes equals the drift rate, which is mostly below the noise. And because each vehicle
+steers its reported position toward its slot, the reported formation error stays small (median 1.16\,m
+against 0.98\,m) while the true position drifts away. Jamming instead moves most link features at once.
+The confusion matrices agree: missed spoofed windows are called nominal, not jammed.
+
+The models trained on a 10-vehicle swarm kept their accuracy on a 16-vehicle swarm with larger
+clusters, which suggests the per-vehicle window features do not depend on swarm size. Because the
+generalization set also used stronger spoofing, which makes the hard class easier, a test set with
+slower drift than training would be the more demanding check before deployment.
 
 \section{Limitations}
 
@@ -312,8 +401,11 @@ The data are simulated: the dynamics are point masses, the radio model is a simp
 spoofer and jammer follow fixed parametric forms. The supervision is open-loop, so we do not measure how
 the agents' guidance would change the flight. Windows within an episode are correlated, which makes the
 likelihood ratio test optimistic; the grouped splits protect the predictive comparisons but not that
-test. Finally, the agents run on a 3B-parameter model, and a larger model may use the language channel
-differently.
+test. The agents run on a 3B-parameter model, and a larger model may use the language channel
+differently. Finally, we tuned the agents' prompt once, after a five-episode pilot in which they flagged
+46\% of nominal windows: we told them most vehicles are nominal. This raised the share of ``hold''
+answers but did not reduce over-flagging, and we did not tune further, so the agents' weakness partly
+reflects our prompt.
 
 \appendix
 \section{Reproducing the results}
