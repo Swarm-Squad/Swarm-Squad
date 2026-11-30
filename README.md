@@ -70,13 +70,17 @@ swarm-squad --help
   <h2>🛰️ Simulation Scenarios</h2>
 </div>
 
-Start the web app with `swarm-squad`, then run a scenario in a second terminal and watch it on the map:
+Start the web app with `swarm-squad`, then run a scenario in a second terminal and watch it on the
+map. Each scenario lives in its own package under `src/swarm_squad/scripts/` and takes its parameters
+as flags (`swarm-squad run <scenario> --help`). Starting a scenario clears whatever the previous one
+published, so every page shows only the run in progress.
 
 ```bash
-swarm-squad list              # boids, formation, sentinel
-swarm-squad run boids         # 3D flocking with live sliders
-swarm-squad run formation     # communication-aware formation control
-swarm-squad run sentinel      # a formation under GNSS spoofing and jamming
+swarm-squad list                                        # boids, formation, sentinel
+swarm-squad run boids --boids 80 --cohesion 0.5         # 3D flocking with live sliders
+swarm-squad run formation --threshold 0.9               # communication-aware formation control
+swarm-squad run sentinel                                # a formation under GNSS spoofing and jamming
+swarm-squad run boids --headless --duration 60 --seed 1 # no matplotlib window, just the web app
 ```
 
 **Sentinel** flies ten quadrotors in formation over the Embry-Riddle campus while some of them are
@@ -94,13 +98,13 @@ swarm-squad run sentinel generate --episodes 50 --seed 1 --vehicles 16 --spoof-r
 ollama pull llama3.2:3b-instruct-q4_K_M && ollama pull nomic-embed-text
 swarm-squad run sentinel supervise --name train --workers 4
 
-# Replay any episode in the web app (or use the replay panel on the map page)
+# Replay any episode in the web app
 swarm-squad run sentinel replay 12 --name train --speed 2
 ```
 
 `experiments/sentinel/` holds the classification study built on these datasets (does the language
 channel help identify compromised vehicles?). `uv run python experiments/sentinel/run.py` reproduces
-every table and figure, and the plot page's Results tab shows them.
+every table and figure into `experiments/sentinel/results/`.
 
 ---
 
