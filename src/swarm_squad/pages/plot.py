@@ -1,5 +1,3 @@
-import base64
-
 import dash
 import dash_mantine_components as dmc
 import pandas as pd
@@ -7,24 +5,19 @@ import plotly.graph_objects as go
 from dash import Input, Output, callback, dcc, html
 
 from swarm_squad import store
-from swarm_squad.components.table_component import create_data_table
-from swarm_squad.scripts.sentinel import dataset
-from swarm_squad.scripts.sentinel.features import LABELS, NUMERIC
 
 dash.register_page(
     __name__,
     path="/plot",
     order=3,
     title="Plot | Swarm Squad",
-    description="Live telemetry features and classifier results",
+    description="Live metrics of the running simulation",
 )
 
 STATUS_COLORS = {"nominal": "#98C379", "jammed": "#E5C07B", "spoofed": "#E06C75"}
-CODES = {"nominal": 0, "jammed": 1, "spoofed": 2}
-HINT = dcc.Markdown(
-    "No results yet. Generate them with `uv run python experiments/sentinel/run.py` "
-    "after `swarm-squad run sentinel generate`."
-)
+CODES = {name: k for k, name in enumerate(STATUS_COLORS)}
+KEYS = {"t", "vehicle"}  # axes, never offered as a metric
+HIDDEN = {"display": "none"}
 
 
 def graph(id_):
@@ -38,55 +31,34 @@ layout = html.Div(
         html.Div(className="illumination-2"),
         html.Div(className="stars"),
         dmc.Container(
-            dmc.Tabs(
+            dmc.Stack(
                 [
-                    dmc.TabsList(
+                    dmc.Paper(
+                        graph("plot-status"),
+                        id="plot-status-card",
+                        p="xs",
+                        radius="md",
+                        className="glass-card",
+                        style=HIDDEN,
+                    ),
+                    dmc.Paper(
                         [
-                            dmc.TabsTab("Live", value="live"),
-                            dmc.TabsTab("Results", value="results"),
-                        ]
-                    ),
-                    dmc.TabsPanel(
-                        dmc.Stack(
-                            [
-                                dmc.Paper(
-                                    graph("plot-status"),
-                                    p="xs",
-                                    radius="md",
-                                    className="glass-card",
-                                ),
-                                dmc.Paper(
-                                    [
-                                        dmc.Select(
-                                            id="plot-feature",
-                                            data=[
-                                                {"value": f, "label": LABELS[f]}
-                                                for f in NUMERIC
-                                            ],
-                                            value="res_mean",
-                                            w=300,
-                                            size="xs",
-                                            allowDeselect=False,
-                                        ),
-                                        graph("plot-trace"),
-                                    ],
-                                    p="xs",
-                                    radius="md",
-                                    className="glass-card",
-                                ),
-                            ],
-                            gap="sm",
-                            pt="sm",
-                        ),
-                        value="live",
-                    ),
-                    dmc.TabsPanel(
-                        html.Div(id="plot-results", style={"paddingTop": 12}),
-                        value="results",
+                            dmc.Select(
+                                id="plot-metric",
+                                data=[],
+                                placeholder="Metric",
+                                w=320,
+                                size="xs",
+                                allowDeselect=False,
+                            ),
+                            graph("plot-trace"),
+                        ],
+                        p="xs",
+                        radius="md",
+                        className="glass-card",
                     ),
                 ],
-                id="plot-tabs",
-                value="live",
+                gap="sm",
             ),
             size="xl",
             className="panel-container",
@@ -106,8 +78,8 @@ def themed(fig, title):
     )
 
 
-def status_figure(win):
-    grid = win.assign(code=win["status"].map(CODES)).pivot_table(
+def status_figure(metric):
+    grid = metric.assign(code=metric["status"].map(CODES)).pivot_table(
         index="vehicle", columns="t", values="code", aggfunc="max"
     )
     fig = go.Figure(
@@ -116,11 +88,9 @@ def status_figure(win):
             x=grid.columns,
             y=[f"UAV {v}" for v in grid.index],
             zmin=0,
-            zmax=2,
+            zmax=len(CODES) - 1,
             colorscale=[
-                [0, STATUS_COLORS["nominal"]],
-                [0.5, STATUS_COLORS["jammed"]],
-                [1, STATUS_COLORS["spoofed"]],
+                [k / (len(CODES) - 1), c] for k, c in enumerate(STATUS_COLORS.values())
             ],
             showscale=False,
             xgap=1,
@@ -128,8 +98,8 @@ def status_figure(win):
             hovertemplate="%{y}, t = %{x} s<extra></extra>",
         )
     )
-    if "flag_any" in win and win["flag_any"].notna().any():
-        flagged = win[win["flag_any"] == 1]
+    if "flagged" in metric:
+        flagged = metric[metric["flagged"] == 1]
         fig.add_scatter(
             x=flagged["t"],
             y=[f"UAV {v}" for v in flagged["vehicle"]],
@@ -137,96 +107,77 @@ def status_figure(win):
             marker=dict(
                 symbol="circle-open", size=9, color="#61AFEF", line=dict(width=2)
             ),
-            name="flagged by LLM",
             hoverinfo="skip",
         )
     fig.update_layout(showlegend=False, xaxis_title="t (s)")
     return themed(
         fig,
-        "Ground truth (green nominal, yellow jammed, red spoofed) and LLM flags (blue rings)",
+        "Status per vehicle (green nominal, yellow jammed, red spoofed; blue rings flagged)",
     )
 
 
-def trace_figure(win, feature, events):
+def trace_figure(metric, name, events):
     fig = go.Figure()
-    for v, rows in win.groupby("vehicle"):
-        fig.add_scatter(
-            x=rows["t"],
-            y=rows[LABELS[feature]],
-            mode="lines+markers",
-            name=f"UAV {v}",
-            line=dict(width=1.5),
-            marker=dict(size=6, color=[STATUS_COLORS[s] for s in rows["status"]]),
-        )
-    for e in events.itertuples():
-        if e.kind in ("spoof", "jam"):
-            fig.add_vline(
-                x=e.t,
-                line_dash="dash",
-                line_color=STATUS_COLORS["spoofed" if e.kind == "spoof" else "jammed"],
-                annotation_text=f"UAV {int(e.vehicle)} spoofed"
-                if e.kind == "spoof"
-                else "jammer on",
-                annotation_font_size=10,
+    if "vehicle" in metric:
+        for v, rows in metric.groupby("vehicle"):
+            marker = dict(size=4)
+            if "status" in rows:
+                marker = dict(
+                    size=6,
+                    color=[STATUS_COLORS.get(s, "#ABB2BF") for s in rows["status"]],
+                )
+            fig.add_scatter(
+                x=rows["t"],
+                y=rows[name],
+                mode="lines+markers",
+                name=f"UAV {v}",
+                line=dict(width=1.5),
+                marker=marker,
             )
-    fig.update_layout(xaxis_title="t (s)", legend=dict(font=dict(size=10)))
-    return themed(
-        fig, f"{LABELS[feature]} per 2 s window (markers coloured by true status)"
+    else:
+        fig.add_scatter(x=metric["t"], y=metric[name], mode="lines", name=name)
+    if len(events):
+        fig.add_scatter(
+            x=events["t"],
+            y=[1.0] * len(events),
+            yaxis="y2",
+            mode="markers",
+            marker=dict(symbol="triangle-down", size=9, color="#61AFEF"),
+            text=events["text"],
+            hovertemplate="t = %{x} s<br>%{text}<extra></extra>",
+            name="events",
+        )
+    fig.update_layout(
+        xaxis_title="t (s)",
+        legend=dict(font=dict(size=10)),
+        yaxis2=dict(overlaying="y", range=[0, 1.05], visible=False),
     )
+    return themed(fig, name)
 
 
 @callback(
     Output("plot-status", "figure"),
+    Output("plot-status-card", "style"),
     Output("plot-trace", "figure"),
+    Output("plot-metric", "data"),
+    Output("plot-metric", "value"),
     Input("plot-poll", "n_intervals"),
-    Input("plot-feature", "value"),
+    Input("plot-metric", "value"),
 )
-def live(_, feature):
-    win = store.read("metric")
-    if win.empty:
-        empty = themed(
-            go.Figure(), "Waiting for a sentinel replay (start one on the map page)"
-        )
-        return empty, empty
-    return status_figure(win), trace_figure(win, feature, store.read("event"))
-
-
-@callback(Output("plot-results", "children"), Input("plot-tabs", "value"))
-def results(tab):
-    if tab != "results":
-        return dash.no_update
-    folder = dataset.DIR / "results"
-    figures = sorted((folder / "figures").glob("*.png"))
-    if not figures:
-        return dmc.Alert(HINT, color="dark", variant="filled", className="empty-hint")
-    cards = [
-        dmc.Paper(
-            [
-                dmc.Text(
-                    f.stem.replace("_", " ").capitalize(),
-                    c="white",
-                    size="sm",
-                    fw=600,
-                    mb=6,
-                ),
-                html.Img(
-                    src="data:image/png;base64,"
-                    + base64.b64encode(f.read_bytes()).decode(),
-                    className="result-figure",
-                ),
-            ],
-            p="sm",
-            radius="md",
-            className="glass-card",
-        )
-        for f in figures
+def live(_, chosen):
+    metric = store.read("metric")
+    names = [
+        c
+        for c in metric.columns
+        if c not in KEYS and pd.api.types.is_numeric_dtype(metric[c])
     ]
-    summary = folder / "tables" / "summary.csv"
-    table = (
-        [create_data_table(pd.read_csv(summary), "results-summary")]
-        if summary.exists()
-        else []
-    )
-    return dmc.Stack(
-        [*table, dmc.SimpleGrid(cards, cols={"base": 1, "md": 2}, spacing="md")]
-    )
+    if not names:
+        empty = themed(
+            go.Figure(), "Waiting for a running simulation to publish metrics"
+        )
+        return empty, HIDDEN, empty, [], None
+    chosen = chosen if chosen in names else names[0]
+    per_vehicle = {"vehicle", "status"} <= set(metric.columns)
+    status = status_figure(metric) if per_vehicle else go.Figure()
+    trace = trace_figure(metric, chosen, store.read("event"))
+    return status, {} if per_vehicle else HIDDEN, trace, names, chosen

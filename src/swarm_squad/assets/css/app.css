@@ -23,7 +23,7 @@ body {
 
 .map-paper {
   width: 90vw;
-  height: 76vh;
+  height: 80vh;
   background-color: transparent !important;
 }
 
@@ -32,13 +32,6 @@ body {
   height: 100%;
   border: none;
   border-radius: 10px;
-}
-
-.replay-panel {
-  padding: 6px 12px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background-color: rgba(30, 30, 30, 0.85);
 }
 
 /* Navigation bar styling */

@@ -84,7 +84,7 @@ def refresh(_, groups):
     events = store.read("event")
     if events.empty:
         return dmc.Text(
-            "No events yet. Replay a sentinel episode from the map page.",
+            "No events yet. They appear here while a simulation is running.",
             c="dimmed",
             size="sm",
         )

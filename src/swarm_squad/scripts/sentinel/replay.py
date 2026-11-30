@@ -18,12 +18,10 @@ from swarm_squad.scripts.sentinel.supervisor import NAMES
 
 FRAME_SECONDS = 0.1  # wall-clock period between published frames
 WIDTH = 2.0  # window length (s), as used by the supervisors
-INTERNAL = [
-    "window",
-    "t_end",
-    "episode",
-    "compromised",
-]  # window columns kept off the plot page
+# Window columns kept off the plot page, and readable names for the rest;
+# "flagged" matches the telemetry column the pages already understand
+INTERNAL = ["window", "t_end", "episode", "compromised"]
+METRIC_NAMES = {**LABELS, "flag_any": "flagged"}
 
 _lock = threading.Lock()
 _player = None
@@ -130,7 +128,7 @@ class _Episode:
                 self.sent[table] += len(fresh)
                 if table == "metric":
                     store.write(
-                        table, fresh.drop(columns=INTERNAL).rename(columns=LABELS)
+                        table, fresh.drop(columns=INTERNAL).rename(columns=METRIC_NAMES)
                     )
                     store.write(
                         "system", _system(fresh[fresh["t"] == fresh["t"].max()])

@@ -238,7 +238,8 @@
           rows.forEach(upsertDrone);
         }
         drawOverlays(rows);
-        document.getElementById("legend").style.display = scene.scenario === "sentinel" ? "block" : "none";
+        const labelled = rows.some((d) => d.status != null || d.flagged != null);
+        document.getElementById("legend").style.display = labelled ? "block" : "none";
         map.triggerRepaint();
       }
 
@@ -351,7 +352,8 @@
         ws.onmessage = (event) => {
           ({ drones: frame, scene } = JSON.parse(event.data));
           applyFrame();
-          if (scene.t != null) setStatus(`Connected · t = ${Number(scene.t).toFixed(1)} s`, "#98C379");
+          const run = [scene.scenario, scene.t != null && `t = ${Number(scene.t).toFixed(1)} s`].filter(Boolean);
+          setStatus(["Connected", ...run].join(" · "), "#98C379");
         };
       }
       connect();

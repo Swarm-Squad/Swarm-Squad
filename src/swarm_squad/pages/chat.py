@@ -16,8 +16,8 @@ dash.register_page(
 AGENT_COLORS = {"A": "blue", "B": "grape", "C": "teal"}
 ACTION_COLORS = {"hold": "gray", "reroute": "yellow", "distrust": "red"}
 EMPTY = dcc.Markdown(
-    "No supervisor messages yet. Replay an episode marked **LLM** on the map, or "
-    "supervise a dataset with `swarm-squad run sentinel supervise`."
+    "No agent messages yet. They appear here while a simulation with LLM agents is "
+    "running, for example `swarm-squad run sentinel replay 0`."
 )
 
 layout = html.Div(
@@ -29,9 +29,9 @@ layout = html.Div(
         html.Div(className="stars"),
         dmc.Container(
             [
-                dmc.Title("Supervisor chat", c="white", order=2),
+                dmc.Title("Agent chat", c="white", order=2),
                 dmc.Text(
-                    "Three LLM agents each watch a cluster of UAVs and compare notes every 2 s.",
+                    "Messages from the LLM agents of the running simulation, newest first.",
                     c="dimmed",
                     size="sm",
                 ),
