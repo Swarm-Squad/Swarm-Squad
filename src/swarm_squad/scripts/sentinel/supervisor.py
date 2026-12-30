@@ -9,6 +9,7 @@ verdicts are recorded, never fed back into the flight.
 
 import json
 import urllib.request
+from urllib.parse import urlparse
 
 import numpy as np
 import pandas as pd
@@ -64,6 +65,9 @@ class Ollama:
     """Chat and embedding adapter for an Ollama server (0.5+ for JSON-schema output)."""
 
     def __init__(self, url, model, embed_model="nomic-embed-text", timeout=300):
+        parsed = urlparse(url)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise ValueError("Ollama URL must be an http or https address")
         self.url, self.model, self.embed_model = url.rstrip("/"), model, embed_model
         self.timeout = timeout
 

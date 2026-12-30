@@ -47,3 +47,15 @@ def test_reset_and_reading_missing_tables():
     store.reset()
     assert store.read("message").empty
     assert store.read("never_written").empty
+
+
+def test_quoted_identifiers_keep_readable_and_special_names():
+    store.write(
+        "metric",
+        pd.DataFrame({"GNSS/range residual, mean (m)": [1.5], 'odd"name': [2]}),
+    )
+    metric = store.read("metric")
+    assert metric["GNSS/range residual, mean (m)"].tolist() == [1.5]
+    assert metric['odd"name'].tolist() == [2]
+    store.write('telemetry"; DROP TABLE metric; --', {"vehicle": [1]})
+    assert store.read("metric")['odd"name'].tolist() == [2]

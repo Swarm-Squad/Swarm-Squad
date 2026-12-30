@@ -4,7 +4,7 @@ import pytest
 from swarm_squad.scripts.sentinel import dataset
 from swarm_squad.scripts.sentinel.features import windows
 from swarm_squad.scripts.sentinel.sim import EpisodeConfig, simulate
-from swarm_squad.scripts.sentinel.supervisor import supervise
+from swarm_squad.scripts.sentinel.supervisor import Ollama, supervise
 
 
 class FakeLLM:
@@ -31,6 +31,15 @@ class FakeLLM:
 def episode_windows():
     _, ticks = simulate(EpisodeConfig(), 4)
     return windows(ticks.assign(episode=3))
+
+
+def test_ollama_rejects_non_http_urls():
+    with pytest.raises(ValueError, match="http or https"):
+        Ollama("file:///etc/passwd", "llama")
+    with pytest.raises(ValueError, match="http or https"):
+        Ollama("localhost:11434", "llama")
+    client = Ollama("http://localhost:11434", "llama")
+    assert client.url == "http://localhost:11434"
 
 
 def test_one_cleaned_verdict_per_agent_per_window(episode_windows):

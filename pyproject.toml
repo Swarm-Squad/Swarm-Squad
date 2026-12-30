@@ -5,8 +5,7 @@ description = "Swarm Squad: A simulation framework for multi-agent systems."
 authors = [{ name = "Sang Buster", email = "hello@singsongaftermath.com" }]
 readme = "README.md"
 license = {file = "LICENSE"}
-# Pillow 13 and filelock 4.2 (the releases that clear the open advisories)
-# do not publish Python 3.10 wheels.
+# Pillow 13 and filelock 4.3 do not publish Python 3.10 wheels.
 requires-python = ">=3.11"
 dependencies = [
     "dash>=4.4.0",
@@ -62,7 +61,7 @@ constraint-dependencies = [
     "anyio>=4.14.2",
     "certifi>=2026.10.18",
     "cryptography>=50",
-    "filelock>=4.2.1",
+    "filelock>=4.3.0",
     "mcp>=1.30.0",
     "pillow>=13",
     "pyjwt>=2.15.0",
