@@ -34,14 +34,15 @@ def write(table, rows):
     df = pd.DataFrame(rows)
     if df.empty:
         return
-    cols = ", ".join(f'"{c}"' for c in df.columns)
+    quoted = _ident(table)
+    cols = ", ".join(_ident(c) for c in df.columns)
     marks = ", ".join("?" * len(df.columns))
     with _transaction() as con:
         if table in SNAPSHOTS:
-            con.execute(f'DROP TABLE IF EXISTS "{table}"')
-        con.execute(f'CREATE TABLE IF NOT EXISTS "{table}" ({cols})')
+            con.execute(f"DROP TABLE IF EXISTS {quoted}")
+        con.execute(f"CREATE TABLE IF NOT EXISTS {quoted} ({cols})")
         con.executemany(
-            f'INSERT INTO "{table}" ({cols}) VALUES ({marks})',
+            f"INSERT INTO {quoted} ({cols}) VALUES ({marks})",
             df.astype(object).where(df.notna(), None).itertuples(index=False),
         )
 
@@ -50,7 +51,7 @@ def read(table):
     """The table as a DataFrame; empty if nothing has been written yet."""
     with _connection() as con:
         try:
-            return pd.read_sql_query(f'SELECT * FROM "{table}"', con)
+            return pd.read_sql_query(f"SELECT * FROM {_ident(table)}", con)
         except pd.errors.DatabaseError:
             return pd.DataFrame()
 
@@ -59,7 +60,12 @@ def reset():
     """Drop every table, e.g. before a new episode starts publishing."""
     with _transaction() as con:
         for table in SNAPSHOTS + LOGS:
-            con.execute(f'DROP TABLE IF EXISTS "{table}"')
+            con.execute(f"DROP TABLE IF EXISTS {_ident(table)}")
+
+
+def _ident(name):
+    """Quote a SQLite identifier so table and column names cannot change the statement."""
+    return '"' + str(name).replace('"', '""') + '"'
 
 
 def _connection():
